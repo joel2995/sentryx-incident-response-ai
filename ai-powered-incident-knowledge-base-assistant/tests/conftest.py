@@ -1,0 +1,70 @@
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.core.config import get_settings  # noqa: E402
+from app.feedback.store import FeedbackStore  # noqa: E402
+from app.llm.openrouter_client import OpenRouterClient  # noqa: E402
+
+
+class FakeTransport:
+    """Scriptable stand-in for OpenRouter. `script` is a list of callables/exceptions consumed per call."""
+
+    def __init__(self, script=None, default=None):
+        self.script = list(script or [])
+        self.default = default
+        self.calls = []
+
+    def __call__(self, models, messages, **kw):
+        self.calls.append(models)
+        step = self.script.pop(0) if self.script else self.default
+        if isinstance(step, Exception):
+            raise step
+        if callable(step):
+            return step(models, messages)
+        return {"text": step, "model": models[0], "prompt_tokens": 100, "completion_tokens": 50}
+
+
+def grounded_llm(models, messages):
+    """Fake LLM that answers with steps citing the first incident id in the context."""
+    user = messages[-1]["content"]
+    ids = [t.strip("[]") for t in user.split() if t.startswith("[INC-")]
+    body = {"summary": "Clear the blocking sessions.", "likely_root_causes": [{"root_cause": "locks", "evidence": ids[:1]}],
+            "steps": [{"action": "Identify blocking sessions", "citations": ids[:1]},
+                      {"action": "Kill the blocker after impact check", "citations": ids[:2]}],
+            "workaround": "Kill the blocker", "escalate": False, "escalation_reason": None, "confidence": 0.8}
+    return {"text": json.dumps(body), "model": models[0], "prompt_tokens": 500, "completion_tokens": 120}
+
+
+@pytest.fixture(scope="session")
+def engine(tmp_path_factory):
+    import app.engine as eng_mod
+    from app.engine import Engine
+
+    e = Engine()
+    e.set_feedback_store(FeedbackStore(tmp_path_factory.mktemp("fb") / "feedback.db"))
+    # never call the real OpenRouter from tests (no quota use, no network dependency); tests that need an LLM inject a fake
+    e.set_llm(OpenRouterClient(get_settings().model_copy(update={"llm_mode": "offline"})))
+    eng_mod._engine = e  # share with the API tests
+    return e
+
+
+@pytest.fixture
+def fake_llm_factory():
+    def make(**kw):
+        s = get_settings().model_copy(update={"llm_max_retries": 1, "llm_circuit_failures": 3})
+        t = FakeTransport(**kw)
+        return OpenRouterClient(s, transport=t), t
+    return make
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter():
+    """The API rate limiter is process-wide; reset it so one test's traffic never throttles the next."""
+    from app.core.security import rate_limiter
+    rate_limiter.hits.clear()
+    yield

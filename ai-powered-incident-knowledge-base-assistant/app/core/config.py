@@ -1,0 +1,102 @@
+"""Central configuration. Values come from environment variables / .env (never hard-coded secrets)."""
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT_DIR = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=ROOT_DIR / ".env", env_file_encoding="utf-8", extra="ignore")
+
+    # ---- LLM / OpenRouter
+    openrouter_api_key: SecretStr = SecretStr("")
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    # Free OpenRouter models, chosen by benchmark (grounded JSON answers, see docs/model_selection.md).
+    # OpenRouter's free tier is rate-limited, so the chain spans several providers and ends with the
+    # `openrouter/free` auto-router; after that the service answers extractively (no LLM).
+    llm_primary_model: str = "nvidia/nemotron-3-super-120b-a12b:free"
+    llm_fallback_models: str = "qwen/qwen3.8-27b:free,google/gemma-4-31b-it:free,dots-studio/dots-3-note-preview:free,openrouter/free"
+    llm_validator_model: str = "google/gemma-4-26b-a4b-it:free"
+    llm_timeout_s: float = 45.0            # per call (free models can take 10-20 s)
+    llm_total_budget_s: float = 75.0       # whole fallback chain; after this -> extractive answer
+    llm_max_retries: int = 2
+    llm_temperature: float = 0.1
+    llm_max_tokens: int = 1600
+    llm_mode: str = Field("auto", description="auto | offline")
+    llm_circuit_failures: int = 3
+    llm_circuit_cooldown_s: int = 60
+
+    # ---- Retrieval
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_fallback_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    use_reranker: bool = True
+    vector_backend: str = "chroma"          # chroma | numpy
+    rrf_k: int = 60
+    candidate_k: int = 50
+    rerank_k: int = 20
+    feedback_boost_weight: float = 0.10
+    ood_threshold: float = 0.40             # min confidence to answer (tuned in reports/eval_report.md)
+
+    # ---- Paths
+    kb_path: Path = ROOT_DIR / "data/processed/incident_kb_1000.csv"
+    eval_path: Path = ROOT_DIR / "data/processed/eval_queries.csv"
+    storage_dir: Path = ROOT_DIR / "storage"
+
+    # ---- Service
+    service_api_key: SecretStr = SecretStr("dev-key")   # machine-to-machine access (acts as admin)
+    jwt_ttl_minutes: int = 480
+    # Demo accounts seeded on first start (local development). Change them in .env; see .env.example.
+    demo_admin_username: str = "admin"
+    demo_admin_password: SecretStr = SecretStr("Admin@2026!")
+    demo_engineer_password: SecretStr = SecretStr("Engineer@2026!")
+    rate_limit_per_minute: int = 60
+    max_query_chars: int = 2000
+    log_level: str = "INFO"
+    cors_origins: str = "*"
+
+    @field_validator("kb_path", "eval_path", "storage_dir", mode="before")
+    @classmethod
+    def _abs(cls, v):
+        p = Path(v)
+        return p if p.is_absolute() else ROOT_DIR / p
+
+    @property
+    def fallback_models(self) -> list[str]:
+        return [m.strip() for m in self.llm_fallback_models.split(",") if m.strip()]
+
+    @property
+    def llm_enabled(self) -> bool:
+        return self.llm_mode != "offline" and bool(self.openrouter_api_key.get_secret_value().strip())
+
+    @property
+    def index_dir(self) -> Path:
+        return self.storage_dir / "index"
+
+    @property
+    def models_dir(self) -> Path:
+        return self.storage_dir / "models"
+
+    @property
+    def feedback_db(self) -> Path:
+        return self.storage_dir / "feedback.db"
+
+    @property
+    def workspace_db(self) -> Path:
+        return self.storage_dir / "workspace.db"
+
+    @property
+    def kb_additions_path(self) -> Path:
+        """Incidents learned from resolved tickets (admin-approved), appended to the KB at index time."""
+        return self.kb_path.parent / "kb_additions.csv"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    s = Settings()
+    for d in (s.storage_dir, s.index_dir, s.models_dir):
+        d.mkdir(parents=True, exist_ok=True)
+    return s

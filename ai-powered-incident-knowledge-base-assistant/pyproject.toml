@@ -1,0 +1,29 @@
+[project]
+name = "incident-kb-assistant"
+version = "1.0.0"
+description = "AI-Powered Incident Knowledge Base Assistant"
+requires-python = ">=3.10"
+
+[tool.ruff]
+line-length = 150
+target-version = "py310"
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]
+ignore = ["E731", "B008", "B905", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/patterns.py" = ["E501"]
+"scripts/build_dataset.py" = ["E501", "E702"]
+"ui/common.py" = ["I001"]
+"ui/**" = ["I001", "E501"]
+"tests/**" = ["E501"]
+"app/evaluation/run_eval.py" = ["E501"]
+"scripts/*.py" = ["E402"]
+"scripts/make_architecture_diagram.py" = ["E402", "E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -p no:cacheprovider"
+filterwarnings = ["ignore::DeprecationWarning"]

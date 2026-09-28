@@ -1,0 +1,73 @@
+"use client";
+
+import { FlaskConical } from "lucide-react";
+import { useEffect, useState } from "react";
+import { HBarChart } from "@/components/charts";
+import { AdminOnly, Alert, Card, DataTable, Expander, JsonView, Metric, PageHeader, Spinner } from "@/components/ui";
+import { api } from "@/lib/api";
+
+type Row = Record<string, number>;
+interface Eval {
+  generated_at: string; n_in_scope: number; n_out_of_scope: number; embedding_model: string; reranker: string | null; llm_mode: string;
+  retrieval_ablation: Record<string, Row>;
+  per_query: Record<string, unknown>[];
+  ood: { threshold_in_use: number; ood_refusal_rate: number; false_refusal_rate: number; sweep: Row[] };
+  triage_unseen_queries: { category_accuracy: number; assignment_group_accuracy: number; n: number };
+  model_holdout_metrics: unknown;
+  generation?: Record<string, unknown>;
+}
+
+function EvaluationBody() {
+  const [r, setR] = useState<Eval | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api<Eval>("api/v1/evaluation").then(setR).catch((e) => setErr(e.message)); }, []);
+  if (err) return <><PageHeader title="Evaluation" icon={<FlaskConical size={26} />} /><Alert kind="warning">{err}</Alert></>;
+  if (!r) return <Spinner />;
+
+  const configs = Object.entries(r.retrieval_ablation);
+  const [best, bm] = configs.reduce((a, b) => (b[1]["ndcg@10"] > a[1]["ndcg@10"] ? b : a));
+  const cols = ["hit@1", "hit@3", "hit@5", "mrr@10", "ndcg@10", "precision@5", "category@1", "latency_p50_ms", "latency_p95_ms"];
+
+  return (
+    <>
+      <PageHeader title="Evaluation" icon={<FlaskConical size={26} />}
+        subtitle={`Generated ${r.generated_at} · ${r.n_in_scope} in-scope + ${r.n_out_of_scope} out-of-scope hand-written queries · ${r.embedding_model} · reranker ${r.reranker ?? "off"} · LLM mode ${r.llm_mode}`} />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Metric label={`Hit@1 (${best})`} value={bm["hit@1"].toFixed(3)} />
+        <Metric label="MRR@10" value={bm["mrr@10"].toFixed(3)} />
+        <Metric label="nDCG@10" value={bm["ndcg@10"].toFixed(3)} />
+        <Metric label="Out-of-scope refused" value={`${Math.round(r.ood.ood_refusal_rate * 100)}%`} sub={`false refusals ${Math.round(r.ood.false_refusal_rate * 100)}%`} />
+      </div>
+
+      <h2 className="mb-3 mt-8 text-lg font-semibold text-ink">Retrieval ablation</h2>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card title="nDCG@10 by configuration"><HBarChart data={configs.map(([k, v]) => ({ label: k, value: v["ndcg@10"] }))} format={(v) => v.toFixed(3)} /></Card>
+        <Card title="p95 latency by configuration"><HBarChart data={configs.map(([k, v]) => ({ label: k, value: v.latency_p95_ms }))} format={(v) => `${Math.round(v)} ms`} /></Card>
+      </div>
+      <div className="mt-4"><DataTable rows={configs.map(([config, v]) => ({ config, ...Object.fromEntries(cols.map((c) => [c, v[c]])) }))} /></div>
+
+      <h2 className="mb-3 mt-8 text-lg font-semibold text-ink">Out-of-scope refusal: threshold sweep</h2>
+      <p className="mb-3 text-sm text-ink-2">Threshold in use: <b>{r.ood.threshold_in_use}</b></p>
+      <DataTable rows={r.ood.sweep} />
+
+      <h2 className="mb-3 mt-8 text-lg font-semibold text-ink">Triage</h2>
+      <p className="mb-3 text-sm text-ink">Unseen hand-written queries: category accuracy <b>{(r.triage_unseen_queries.category_accuracy * 100).toFixed(1)}%</b>,
+        assignment-group accuracy <b>{(r.triage_unseen_queries.assignment_group_accuracy * 100).toFixed(1)}%</b> (n={r.triage_unseen_queries.n}).</p>
+      <Expander title="Hold-out model metrics"><JsonView data={r.model_holdout_metrics} /></Expander>
+
+      {r.generation && (
+        <>
+          <h2 className="mb-3 mt-8 text-lg font-semibold text-ink">Resolution quality</h2>
+          <DataTable rows={Object.entries(r.generation).map(([metric, value]) => ({ metric: metric.replaceAll("_", " "), value: typeof value === "object" ? JSON.stringify(value) : value }))} />
+        </>
+      )}
+
+      <h2 className="mb-3 mt-8 text-lg font-semibold text-ink">Per-query results (Hybrid + rerank)</h2>
+      <DataTable rows={r.per_query} />
+    </>
+  );
+}
+
+export default function EvaluationPage() {
+  return <AdminOnly><EvaluationBody /></AdminOnly>;
+}

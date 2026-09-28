@@ -1,0 +1,85 @@
+{
+  "calibration": {
+    "source": "ITSM_data.csv (ServiceNow export, cleaned)",
+    "rows": 46606,
+    "priority_mix": {
+      "1.0": 0.0001,
+      "2.0": 0.015,
+      "3.0": 0.1431,
+      "4.0": 0.4881,
+      "5.0": 0.3537
+    },
+    "resolution_hrs_median_by_priority": {
+      "1.0": 1466.72,
+      "2.0": 3.07,
+      "3.0": 3.05,
+      "4.0": 5.15,
+      "5.0": 40.71
+    },
+    "resolution_hrs_p90_by_priority": {
+      "1.0": 3808.8,
+      "2.0": 736.9,
+      "3.0": 746.7,
+      "4.0": 1546.3,
+      "5.0": 2328.8
+    },
+    "resolution_hrs_mean_vs_median": {
+      "mean": 556.1,
+      "median": 10.3
+    },
+    "reopen_rate": 0.049,
+    "reassignments": {
+      "mean": 1.132,
+      "p90": 3.0,
+      "max": 46.0
+    },
+    "top_closure_codes": {
+      "Other": 0.357,
+      "Software": 0.282,
+      "User error": 0.077,
+      "No error - works as designed": 0.076,
+      "Hardware": 0.065,
+      "Data": 0.048
+    },
+    "open_hour_profile": {
+      "0": 0.0011,
+      "1": 0.0009,
+      "2": 0.0005,
+      "3": 0.0004,
+      "4": 0.0005,
+      "5": 0.0007,
+      "6": 0.0012,
+      "7": 0.0117,
+      "8": 0.0649,
+      "9": 0.1244,
+      "10": 0.13,
+      "11": 0.13,
+      "12": 0.0908,
+      "13": 0.0986,
+      "14": 0.1126,
+      "15": 0.1101,
+      "16": 0.087,
+      "17": 0.0251,
+      "18": 0.0044,
+      "19": 0.0023,
+      "20": 0.0009,
+      "21": 0.0009,
+      "22": 0.0005,
+      "23": 0.0005
+    }
+  },
+  "kb_comparison": {
+    "reopen_rate": {
+      "real": 0.049,
+      "kb": 0.052
+    },
+    "resolution_heavy_tail_mean_over_median": {
+      "real": 54.0,
+      "kb": 1.7
+    },
+    "low_priority_share": {
+      "real_p4_p5": 0.842,
+      "kb_p3_p4": 0.819
+    }
+  }
+}

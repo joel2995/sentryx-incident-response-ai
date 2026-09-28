@@ -1,0 +1,60 @@
+{
+  "seed_rows": 150,
+  "seed_exact_duplicates_on_content": 143,
+  "seed_unique_incident_types": 7,
+  "seed_category_corrections": {
+    "Disk Space Alert": "Storage",
+    "Slow Delivery": "Performance",
+    "Encoding Crash": "Media Pipeline",
+    "Unauthorized Access Attempt": "Security",
+    "High CPU Usage": "Performance",
+    "Database Timeout": "Database",
+    "Streaming Failure": "Media Pipeline"
+  },
+  "seed_rows_recategorised": 128,
+  "output_rows": 1000,
+  "patterns": 50,
+  "root_causes": 101,
+  "categories": {
+    "Performance": 108,
+    "Media Pipeline": 107,
+    "Storage": 102,
+    "Database": 101,
+    "Security": 100,
+    "Application": 99,
+    "Network": 96,
+    "Configuration": 96,
+    "Access Management": 96,
+    "Hardware": 95
+  },
+  "priority_mix": {
+    "P4": 0.48,
+    "P3": 0.339,
+    "P2": 0.138,
+    "P1": 0.043
+  },
+  "sla_met_rate": 0.695,
+  "sla_met_by_priority": {
+    "P1": 0.442,
+    "P2": 0.435,
+    "P3": 0.658,
+    "P4": 0.819
+  },
+  "reopen_rate": 0.052,
+  "median_resolution_hrs_by_priority": {
+    "P1": 4.3,
+    "P2": 9.1,
+    "P3": 17.2,
+    "P4": 32.7
+  },
+  "tier_mix": {
+    "L2": 664,
+    "L1": 240,
+    "L3": 96
+  },
+  "source_mix": {
+    "synthetic_v1": 850,
+    "seed_150_enriched": 150
+  },
+  "avg_description_words": 31.3
+}

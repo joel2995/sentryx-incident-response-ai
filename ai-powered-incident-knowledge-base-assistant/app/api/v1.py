@@ -1,0 +1,111 @@
+"""Public REST API v1."""
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
+
+from app.core.metrics import FEEDBACK
+from app.core.security import rate_limiter, validate_query
+from app.engine import get_engine
+from app.schemas.models import (
+    AgentRunRequest,
+    FeedbackRequest,
+    RCARequest,
+    ResolveRequest,
+    ResolveResponse,
+    SearchRequest,
+    SearchResponse,
+    TriageRequest,
+    TriageResponse,
+)
+from app.workspace.deps import get_principal, require_admin
+
+router = APIRouter(prefix="/api/v1", dependencies=[Depends(get_principal), Depends(rate_limiter)])
+
+
+@router.post("/search", response_model=SearchResponse, summary="Hybrid search over historical incidents")
+async def search(req: SearchRequest):
+    q = validate_query(req.query)
+    return await run_in_threadpool(get_engine().search, q, req.filters, req.top_k, req.options)
+
+
+@router.post("/resolve", response_model=ResolveResponse, summary="Grounded, cited resolution suggestion")
+async def resolve(req: ResolveRequest):
+    q = validate_query(req.query)
+    e = get_engine()
+    return await run_in_threadpool(e.resolve, q, req.filters, req.top_k, req.options, None, req.include_triage,
+                                   req.validate_with_llm)
+
+
+@router.post("/triage", response_model=TriageResponse, summary="Classify, prioritise and route a new ticket")
+async def triage(req: TriageRequest):
+    req.text = validate_query(req.text)
+    return await run_in_threadpool(get_engine().triage_svc.triage, req)
+
+
+@router.post("/agents/run", summary="Multi-agent L1->L2->L3 workflow (A2A trace included)")
+async def agents_run(req: AgentRunRequest):
+    text = validate_query(req.text)
+    return await run_in_threadpool(get_engine().orchestrator.run, text, req.environment, req.l1_attempt_failed, req.filters)
+
+
+@router.post("/rca", summary="Root-cause analysis over similar incidents")
+async def rca(req: RCARequest):
+    text = validate_query(req.text)
+    return await run_in_threadpool(get_engine().rca.analyse, text, req.filters, req.top_n)
+
+
+@router.post("/feedback", summary="Submit feedback on a result or resolution")
+async def feedback(req: FeedbackRequest):
+    if not any([req.rating, req.fix_worked, req.correct_incident_id, req.comment]):
+        raise HTTPException(422, "Provide at least one of rating, fix_worked, correct_incident_id, comment")
+    e = get_engine()
+    for iid in (req.incident_id, req.correct_incident_id):
+        if iid and iid not in e.inc_to_rc:
+            raise HTTPException(404, f"Unknown incident {iid}")
+    fid = e.feedback.add_feedback(**req.model_dump())
+    FEEDBACK.labels(req.rating or req.fix_worked or "comment").inc()
+    return {"feedback_id": fid, "status": "recorded"}
+
+
+@router.get("/incidents/{incident_id}", summary="Full incident record")
+async def incident(incident_id: str):
+    df = get_engine().df
+    row = df[df["incident_id"] == incident_id]
+    if row.empty:
+        raise HTTPException(404, "Incident not found")
+    r = row.drop(columns=["document", "content_hash", "opened_ts"]).iloc[0].to_dict()
+    return {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in r.items()}
+
+
+@router.get("/stats", summary="Knowledge-base and model statistics")
+async def stats():
+    return get_engine().kb_stats()
+
+
+@router.get("/insights/emerging", summary="Emerging / major-incident detection (clusters of similar recent tickets)")
+async def emerging(window_hours: int = Query(72, ge=1, le=24 * 30), min_size: int = Query(3, ge=2, le=20),
+                   similarity: float = Query(0.80, ge=0.5, le=0.99)):
+    return await run_in_threadpool(get_engine().emerging, window_hours, min_size, similarity)
+
+
+@router.get("/feedback/summary", summary="Feedback, usage and knowledge-gap analytics (admin)", dependencies=[Depends(require_admin)])
+async def feedback_summary():
+    fb = get_engine().feedback
+    return {"stats": fb.stats(), "recent": fb.recent_feedback(25), "knowledge_gaps": fb.knowledge_gaps(), "drafts": fb.drafts()}
+
+
+@router.post("/knowledge-gaps/draft", summary="Draft a KB article for an unanswered query (admin; human review required)",
+             dependencies=[Depends(require_admin)])
+async def draft(query: str = Query(..., min_length=5, max_length=500)):
+    return await run_in_threadpool(get_engine().draft_kb_article, query)
+
+
+@router.get("/evaluation", summary="Latest evaluation results (admin)", dependencies=[Depends(require_admin)])
+async def evaluation():
+    import json
+
+    from app.core.config import ROOT_DIR
+
+    p = ROOT_DIR / "reports" / "eval_results.json"
+    if not p.exists():
+        raise HTTPException(404, "No evaluation results yet - run `python -m app.evaluation.run_eval`")
+    return json.loads(p.read_text())
