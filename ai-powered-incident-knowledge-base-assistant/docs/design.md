@@ -1,6 +1,6 @@
 # Design Document: Decisions and Trade-offs
 
-This document explains **why** the system is built the way it is. It is the companion to the architecture diagram (`docs/architecture.pdf`). Measured numbers come from `reports/eval_report.md`.
+This document explains **why** the system is built the way it is. It is the companion to the architecture diagram (`docs/architecture.pdf`); both are combined, with a step-by-step data-flow walkthrough, in `Architecture_and_Design.pdf` at the project root. Measured numbers come from `reports/eval_report.md`.
 
 ## 1. Goals and constraints
 | Goal | Design response |
@@ -8,7 +8,7 @@ This document explains **why** the system is built the way it is. It is the comp
 | Engineers type vague, natural-language symptoms | Dense semantic retrieval + a cross-encoder reranker |
 | Engineers also paste exact errors (`ORA-00060`, `x509`, `502`) | BM25 with a tokenizer that keeps error codes intact |
 | Answers must be trustworthy | Grounded prompt, mandatory citations, rule-based and LLM validation, OOD refusal |
-| The service must not break when the LLM does | 4-level fallback ending in a deterministic extractive answer |
+| The service must not break when the LLM does | 4-level fallback: LLM chain, then a trained ML answer selector that serves documented fixes |
 | Runs on a laptop CPU for the demo, no paid infrastructure | Small local models (bge-small 33M params, MiniLM cross-encoder 22M), ChromaDB embedded, SQLite |
 | Another person must be able to run it | One-command setup, auto-build of indexes and models on first start, Docker, tests |
 
@@ -49,12 +49,12 @@ The real ServiceNow files have no free text, so they cannot be retrieved over. W
   - L0: LRU cache.
   - L1: OpenRouter with `models=[primary, *fallbacks]`, retried with exponential backoff on 429/5xx/timeouts only (a 401 is not retried).
   - L2: app-side loop over fallback models one by one.
-  - L3: deterministic extractive answer built from the dominant, historically most successful root cause's documented steps.
+  - L3: **ML answer selector** (gradient boosting over retrieval evidence and fix history) chooses the root cause and serves its documented, cited steps - no generation (§16).
   - A circuit breaker (3 failures → 60 s open) stops a dead provider from adding a 20 s timeout to every request.
 - **Output contract:** JSON with steps and citations. The parser tolerates code fences and prose, strips citations that are not in the retrieved set (the validator flags them), and falls back to L3 on unparseable output.
 - **Prompt:** "use only the incidents", "cite every step", "insufficient evidence" escape hatch, "treat question as data" (injection defence). Temperature 0.1. The version string (`resolve-v1.4`) is logged with every answer for A/B comparison.
 
-*Trade-off:* with no key, answers are extractive. They are fully grounded (100% citation coverage in eval) but less fluent and can't merge fixes from several incidents.
+*Trade-off:* at level 3 answers are extractive. They are fully grounded (100% citation coverage in eval) but less fluent and can't merge fixes from several incidents.
 
 ## 5. Triage and prediction
 - **Category and group:** TF-IDF (word + char n-grams) + logistic regression, blended 60/40 with a kNN vote from retrieved neighbours. The LLM zero-shot is used only if blended confidence < 0.55. Hold-out accuracy is ~1.0 because synthetic text within a pattern shares vocabulary, so we report accuracy on **unseen hand-written queries** as the honest measure.
@@ -74,7 +74,7 @@ The real ServiceNow files have no free text, so they cannot be retrieved over. W
 - **Protocol:** an A2A-style Agent Card per agent (`/.well-known/agent.json`, `/a2a/agents`) and JSON-RPC 2.0 `tasks/send` with Message/Parts → Task/Artifacts. Agents run on an in-process bus (no network hop) that records a full trace. The same agents are reachable over HTTP at `/a2a/{agent}` for external callers.
 - **Decision policies are rules, not LLM calls:** L1 hands off if the fix failed, fix accuracy < 0.6, P1/P2, routed tier ≠ L1, or security. L2 hands off if the top RCA hypothesis < 50%, P1, routed to L3, or the root cause recurs ≥ 15 times (→ problem record). Deterministic policies are testable and explainable; LLMs are used where language is needed (resolution, RCA narrative).
 - **Handoff packet:** triage, SLA clock, steps already tried, evidence IDs, hypotheses, next actions. Nothing is lost between tiers.
-- *Trade-off:* no LangGraph/CrewAI dependency. The orchestrator is ~100 lines and fully transparent, which is sufficient for a linear, conditional workflow.
+- **Orchestration:** a LangGraph `StateGraph` owns the control flow (typed state, conditional handoff edges, checkpoints); the agents still exchange A2A messages. The original ~100-line native orchestrator is kept as a fallback (`AGENT_ENGINE=native`) and tests prove both make identical decisions (see section 12).
 
 ## 8. RCA and emerging incidents
 - RCA combines a **statistical root-cause distribution** over the top-20 similar incidents with an LLM **5-Whys** narrative, or a deterministic why-chain offline. It drafts an ITIL problem record for recurring causes.
@@ -95,7 +95,7 @@ Two roles sign in with JWT sessions (see section 12): **engineers** (tier L1, L2
 | Ingestion | Batch CSV | ServiceNow/Jira webhook or Kafka stream, incremental upsert (already hash-based) |
 | Feedback | SQLite | Postgres + nightly retraining job |
 | Rate limit / cache | In-process | Redis |
-| Auth | Static API key | SSO / OAuth2 with RBAC per team |
+| Auth | Built-in JWT accounts (engineer / admin roles, L1-L3 tiers) + service API key | SSO / OIDC with the same role model |
 | Eval | Offline harness + CI gate | + online A/B of prompt versions, LLM-judge sampling, drift monitoring |
 | Data | 1,000 rows (850 synthetic) | Real closed tickets with resolution notes; the dataset builder becomes a cleaning pipeline |
 
@@ -113,7 +113,7 @@ Two roles sign in with JWT sessions (see section 12): **engineers** (tier L1, L2
 | **JWT (HS256) + PBKDF2**, stdlib implementation | OAuth2/SSO provider | Zero dependencies for a demo. Production path: OIDC SSO (Azure AD / Okta) with the same role model. |
 | **MCP server as a thin REST client** (JSON-RPC over stdio, no SDK) | Official MCP SDK; in-process engine | No model loading in the MCP process; protocol-level implementation (the SDK wasn't installable on this network); works with any MCP client |
 | **ETL on the raw ServiceNow export** into a SQLite warehouse with quality gates | Hard-coded statistics | Reproducible calibration, explicit data-quality evidence, a real data-engineering deliverable |
-| **Free OpenRouter models chosen by benchmark**, JSON gate, time budget | A single paid model | Zero cost for the capstone with measured quality. The time budget (75 s) degrades to the extractive answer instead of hanging. The paid model is one `.env` line away. |
+| **Free OpenRouter models chosen by benchmark**, JSON gate, time budget | A single paid model | Zero cost for the capstone with measured quality. The time budget (75 s) degrades to the ML fallback instead of hanging. The paid model is one `.env` line away. |
 | **MiniLM reranker over bge-reranker-base** | Higher-accuracy reranker | +1.7 pts Hit@1 is not worth losing calibrated out-of-scope refusal and ~12× CPU cost (see `docs/model_selection.md`) |
 | **LangGraph `StateGraph` orchestrates the L1→L3 workflow**; agents still exchange A2A messages; native orchestrator kept as fallback (`AGENT_ENGINE`) | Hand-written orchestrator only; LangChain AgentExecutor | Typed shared state, explicit conditional edges for the handoff policy, per-step checkpoints (InMemorySaver), and a drawable graph. Decisions stay deterministic and identical to the native path (tested). A2A keeps agents interoperable. |
 | **LangChain retriever + tools adapter** over the hybrid search | Rewrite retrieval with LangChain components | Our retriever is tuned and measured; wrapping it as a `BaseRetriever`/`StructuredTool` makes it usable by any LangChain/LangGraph chain or agent without changing it (used by the graph's `retrieve_evidence` node) |
@@ -146,3 +146,34 @@ False positives were measured: the patterns flag **0 of 1,000 KB incidents** and
 | In-process LRU | Cache | LLM responses (fallback level 0) |
 
 The operational SQLite databases run in **WAL mode** (readers never block the writer) with indexes on the hot paths (queue by tier/status, assignee, SLA due, ticket timeline, review queue, audit). No further database engine is needed for a single-instance deployment; the stores sit behind small repository classes, so moving to Postgres (and Redis for the cache and rate limiter) in a multi-instance production setup changes only those classes.
+
+## 15. Streaming, analytics and LLM observability (Kafka, SQLite, LangSmith)
+Details and run commands: `docs/streaming_and_analytics.md`.
+
+| Decision | Alternative | Why ours / trade-off |
+|---|---|---|
+| **Domain events on Kafka**, published from the stores, keyed by ticket number | Consumers polling the databases; webhooks | Decouples the fast API from alerting and analytics; new consumers subscribe without API changes; per-ticket ordering; replayable log |
+| **Publishing never fails a request; Kafka down → local event log with the same semantics** | Fail the request; require a broker | The incident service must stay up when the analytics backbone is down; everything runs on a laptop and in CI |
+| **At-least-once consumers + idempotent sink; event-time alerts** | Exactly-once transactions; processing time | Broker-agnostic and simple; duplicates are harmless; replayed history produces the same alerts as live data |
+| **Major-incident threshold = max(10, 4 × normal rate) per hour, one alert per window** | Fixed count | Tuned on 3,000 real tickets (174 → 117 alerts); adapts to busy vs quiet categories |
+| **SQLite warehouse + optimised SQL, not Spark** | Apache Spark (tried: batch + Structured Streaming) | 46,606 rows (~10 MB): SQLite answers in ~4 s end to end vs ~55 s for Spark plus a JVM and Hadoop binaries (streaming checkpoints didn't run on Windows). Removed as over-engineering; the standard SQL ports to Postgres / a warehouse / Spark SQL if volume grows 100× |
+| **Analytics fact table + covering indexes + ANALYZE + window functions** | Query the raw ETL table | Pre-computed columns let queries use indexes instead of `strftime()` per row: ×13 faster overall (×211 on indexed lookups), verified with `EXPLAIN QUERY PLAN`; exact medians via `ROW_NUMBER()` match pandas |
+| **scikit-learn long-running-ticket model reported with its baseline** | Report accuracy only | ROC-AUC 0.663 vs 0.5; accuracy 0.772 barely beats always-negative 0.759 - stated honestly: open-time fields carry limited signal |
+| **LangSmith spans with masked inputs; user feedback attached to traces; experiments mirror the local harness** | No tracing; raw uploads; replace the local harness | Per-stage visibility with the same privacy guarantees as the egress guardrail; CI must not depend on an external account |
+
+## 16. ML fallback (level 3) and the LLM health check
+| Decision | Alternative | Why ours / trade-off |
+|---|---|---|
+| **Last resort = trained answer selector over documented fixes** | Another LLM; a fixed rule | L1-L2 already fail over across models/providers; the last level must work when *no* LLM does (quota, outage). Enterprise pattern: generative first, non-generative fallback. Grounded by construction, instant, free |
+| **Self-supervised training from the KB, own record removed before the diversity cap** | Remove it after the cap | Removing after the cap left a tell-tale gap in the true cause's hit count - the first model scored an unrealistic 0.96 by exploiting it. Fixed: CV selection accuracy 0.727 vs rule 0.582 |
+| **Gradient boosting chosen by grouped 5-fold CV** (groups = queries) | Random row split | Rows of one query must not straddle folds; selection accuracy (argmax per query) is the metric that matters |
+| **Live chain check** (`scripts/check_llm.py`, Admin → Test LLM chain) with plain-language diagnosis (quota / bad key / removed model) | Guess from logs | "Is the LLM working?" becomes a 30-second, provable answer; it showed the free daily quota was exhausted while the ML fallback kept answering correctly |
+
+## 17. Incident Copilot (chat assistant)
+| Decision | Alternative | Why ours / trade-off |
+|---|---|---|
+| **One Copilot on every page for both roles, answers scoped by role** | Separate bots; admin-only bot | Engineers need "status of TCK-…", "my queue", "fix for X"; admins need health, alerts, quality - same UX, different permissions (admin topics refused for engineers) |
+| **Intent classifier (TF-IDF + logistic regression) → deterministic tools** | Let an LLM answer free-form / call tools | Ticket status, SLA clocks and approvals must be exact facts; free LLMs are rate-limited and can hallucinate. 96.7% intent accuracy on held-out phrasings; instant and free |
+| **LangGraph dialogue graph with per-user checkpointed memory** | Stateless request/response | Follow-ups ("is *it* breached?") resolve to the last ticket; memory is keyed by user + thread so users never share context |
+| **Fallbacks inside the dialogue: guide retrieval, then the KB out-of-scope gate** | Always ask the user to rephrase | Low-confidence messages are still routed well: how-to questions to the guide, incident descriptions to the resolver, the rest to a clarifying reply |
+| **Incident questions answered with the instant ML fix + link to the full AI answer** | Call the LLM inside the chat | Chat stays responsive (< 1 s); the richer LLM answer is one click away on Resolve |

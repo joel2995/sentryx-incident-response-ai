@@ -40,6 +40,16 @@ def grounded_llm(models, messages):
     return {"text": json.dumps(body), "model": models[0], "prompt_tokens": 500, "completion_tokens": 120}
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _isolated_event_bus(tmp_path_factory):
+    """Events produced by tests go to a temporary event log, never to storage/events or a real Kafka."""
+    from app.events.bus import FileBus, set_bus
+    bus = FileBus(get_settings(), tmp_path_factory.mktemp("events"))
+    set_bus(bus)
+    yield bus
+    set_bus(None)
+
+
 @pytest.fixture(scope="session")
 def engine(tmp_path_factory):
     import app.engine as eng_mod

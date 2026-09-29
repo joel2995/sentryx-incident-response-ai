@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 from app.agents.a2a import A2AAgent, A2ABus, AgentCard, Skill
 from app.core.config import get_settings
+from app.observability.tracing import traceable
 from app.schemas.models import SearchFilters, TriageRequest
 
 
@@ -154,6 +155,7 @@ class Orchestrator:
     def cards(self) -> list[dict]:
         return [self.card.model_dump()] + [a.card.model_dump() for a in self.bus.agents.values()]
 
+    @traceable("chain", "agent_workflow_L1_L3")
     def run(self, text: str, environment: str | None = "Production", l1_attempt_failed: bool = False,
             filters: SearchFilters | None = None, llm_validation: bool = True) -> dict:
         if self.graph is not None:

@@ -1,4 +1,5 @@
 import CommandPalette from "@/components/CommandPalette";
+import Copilot from "@/components/Copilot";
 import Sidebar from "@/components/Sidebar";
 import { AuthProvider } from "@/lib/auth";
 
@@ -12,6 +13,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         </main>
       </div>
       <CommandPalette />
+      <Copilot />
     </AuthProvider>
   );
 }

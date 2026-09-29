@@ -1,0 +1,1705 @@
+{
+ "generated_at": "2026-09-29T15:59:22+00:00",
+ "sqlite_version": "3.40.1",
+ "tickets": 46606,
+ "fact_indexes": 6,
+ "optimisation": {
+  "benchmarks": [
+   {
+    "query": "monthly volume",
+    "base_table_ms": 25.43,
+    "tuned_ms": 2.2,
+    "speedup": 11.6,
+    "tuned_plan": "SCAN itsm_fact USING COVERING INDEX ix_fact_month"
+   },
+   {
+    "query": "hour x weekday load",
+    "base_table_ms": 42.23,
+    "tuned_ms": 2.45,
+    "speedup": 17.2,
+    "tuned_plan": "SCAN itsm_fact USING COVERING INDEX ix_fact_load"
+   },
+   {
+    "query": "slow P2 tickets (> 100 h)",
+    "base_table_ms": 2.11,
+    "tuned_ms": 0.01,
+    "speedup": 211.0,
+    "tuned_plan": "SEARCH itsm_fact USING COVERING INDEX ix_fact_priority_res (priority=? AND resolution_hrs>?)"
+   },
+   {
+    "query": "CI hot-spot counts",
+    "base_table_ms": 35.35,
+    "tuned_ms": 3.26,
+    "speedup": 10.8,
+    "tuned_plan": "SCAN itsm_fact USING COVERING INDEX ix_fact_ci"
+   }
+  ],
+  "base_table_ms": 105.1,
+  "tuned_ms": 7.9,
+  "speedup": 13.3
+ },
+ "cross_check": {
+  "metric": "median resolution hours by priority",
+  "sql": {
+   "1": 1466.7,
+   "2": 3.1,
+   "3": 3.1,
+   "4": 5.2,
+   "5": 40.7
+  },
+  "pandas": {
+   "1": 1466.7,
+   "2": 3.1,
+   "3": 3.0,
+   "4": 5.2,
+   "5": 40.7
+  },
+  "max_abs_diff_hrs": 0.1
+ },
+ "ml": {
+  "task": "long-running ticket at open time (resolution > P75 of its priority)",
+  "features": [
+   "ci_cat",
+   "ci_subcat",
+   "category",
+   "priority",
+   "impact",
+   "urgency",
+   "open_hour",
+   "open_dow"
+  ],
+  "split": "time-based 80/20",
+  "train_rows": 32812,
+  "test_rows": 8203,
+  "positive_rate": 0.241,
+  "baseline_accuracy": 0.759,
+  "baseline_roc_auc": 0.5,
+  "candidates": {
+   "logistic_regression": {
+    "roc_auc": 0.648,
+    "pr_auc": 0.376,
+    "accuracy": 0.76
+   },
+   "gradient_boosting": {
+    "roc_auc": 0.663,
+    "pr_auc": 0.414,
+    "accuracy": 0.772
+   }
+  },
+  "selected": "gradient_boosting",
+  "roc_auc": 0.663,
+  "pr_auc": 0.414,
+  "accuracy": 0.772
+ },
+ "seconds": 3.8,
+ "query_performance": {
+  "priority_sla": {
+   "ms": 95.6,
+   "rows": 5,
+   "uses_index": true,
+   "plan": [
+    "MATERIALIZE pct",
+    "CO-ROUTINE ranked",
+    "CO-ROUTINE (subquery-4)",
+    "CO-ROUTINE (subquery-5)",
+    "SEARCH itsm_fact USING COVERING INDEX ix_fact_priority_res (priority>?)",
+    "SCAN (subquery-5)"
+   ]
+  },
+  "monthly_trend": {
+   "ms": 3.3,
+   "rows": 34,
+   "uses_index": true,
+   "plan": [
+    "CO-ROUTINE (subquery-3)",
+    "CO-ROUTINE (subquery-4)",
+    "CO-ROUTINE m",
+    "SCAN itsm_fact USING COVERING INDEX ix_fact_month",
+    "SCAN m",
+    "USE TEMP B-TREE FOR ORDER BY"
+   ]
+  },
+  "ci_hotspots": {
+   "ms": 6.8,
+   "rows": 20,
+   "uses_index": true,
+   "plan": [
+    "CO-ROUTINE r",
+    "CO-ROUTINE (subquery-4)",
+    "CO-ROUTINE c",
+    "SCAN itsm_fact USING COVERING INDEX ix_fact_ci",
+    "SCAN c",
+    "USE TEMP B-TREE FOR ORDER BY"
+   ]
+  },
+  "reassignment_impact": {
+   "ms": 113.9,
+   "rows": 5,
+   "uses_index": true,
+   "plan": [
+    "CO-ROUTINE ranked",
+    "CO-ROUTINE (subquery-3)",
+    "CO-ROUTINE (subquery-4)",
+    "SEARCH itsm_fact USING INDEX ix_fact_reassign (reassign_bucket>?)",
+    "SCAN (subquery-4)",
+    "USE TEMP B-TREE FOR ORDER BY"
+   ]
+  },
+  "closure_codes": {
+   "ms": 2.9,
+   "rows": 8,
+   "uses_index": true,
+   "plan": [
+    "CO-ROUTINE (subquery-2)",
+    "SCAN itsm_fact USING COVERING INDEX ix_fact_closure",
+    "SCAN (subquery-2)",
+    "USE TEMP B-TREE FOR ORDER BY"
+   ]
+  },
+  "load_heatmap": {
+   "ms": 3.0,
+   "rows": 164,
+   "uses_index": true,
+   "plan": [
+    "SCAN itsm_fact USING COVERING INDEX ix_fact_load"
+   ]
+  },
+  "kb_root_causes": {
+   "ms": 0.9,
+   "rows": 15,
+   "uses_index": true,
+   "plan": [
+    "SCAN kb_incidents USING INDEX ix_kb_cat_rc",
+    "USE TEMP B-TREE FOR ORDER BY"
+   ]
+  },
+  "stream_event_types": {
+   "ms": 0.7,
+   "rows": 5,
+   "uses_index": true,
+   "plan": [
+    "SCAN stream_events USING COVERING INDEX ix_stream_events_type",
+    "USE TEMP B-TREE FOR ORDER BY"
+   ]
+  },
+  "stream_alerts_by_category": {
+   "ms": 3.8,
+   "rows": 12,
+   "uses_index": true,
+   "plan": [
+    "SCAN stream_events USING INDEX ix_stream_events_type",
+    "USE TEMP B-TREE FOR GROUP BY",
+    "USE TEMP B-TREE FOR ORDER BY"
+   ]
+  },
+  "stream_query_quality": {
+   "ms": 2.4,
+   "rows": 0,
+   "uses_index": false,
+   "plan": [
+    "SCAN stream_events",
+    "USE TEMP B-TREE FOR GROUP BY"
+   ]
+  }
+ },
+ "tables": {
+  "priority_sla": [
+   {
+    "priority": 1,
+    "tickets": 3,
+    "median_resolution_hrs": 1466.7,
+    "p90_resolution_hrs": 1466.7,
+    "reopen_rate": 1.0,
+    "avg_reassignments": 0.33
+   },
+   {
+    "priority": 2,
+    "tickets": 697,
+    "median_resolution_hrs": 3.1,
+    "p90_resolution_hrs": 730.0,
+    "reopen_rate": 0.0172,
+    "avg_reassignments": 0.57
+   },
+   {
+    "priority": 3,
+    "tickets": 6671,
+    "median_resolution_hrs": 3.1,
+    "p90_resolution_hrs": 746.6,
+    "reopen_rate": 0.036,
+    "avg_reassignments": 0.88
+   },
+   {
+    "priority": 4,
+    "tickets": 22749,
+    "median_resolution_hrs": 5.2,
+    "p90_resolution_hrs": 1544.7,
+    "reopen_rate": 0.0437,
+    "avg_reassignments": 1.03
+   },
+   {
+    "priority": 5,
+    "tickets": 16486,
+    "median_resolution_hrs": 40.7,
+    "p90_resolution_hrs": 2328.3,
+    "reopen_rate": 0.0627,
+    "avg_reassignments": 1.4
+   }
+  ],
+  "monthly_trend": [
+   {
+    "month": "2012-01",
+    "tickets": 1,
+    "mom_growth_pct": null,
+    "rolling_3m_avg": 1.0
+   },
+   {
+    "month": "2012-02",
+    "tickets": 1,
+    "mom_growth_pct": 0.0,
+    "rolling_3m_avg": 1.0
+   },
+   {
+    "month": "2012-03",
+    "tickets": 2,
+    "mom_growth_pct": 100.0,
+    "rolling_3m_avg": 1.3
+   },
+   {
+    "month": "2012-05",
+    "tickets": 2,
+    "mom_growth_pct": 0.0,
+    "rolling_3m_avg": 1.7
+   },
+   {
+    "month": "2012-07",
+    "tickets": 2,
+    "mom_growth_pct": 0.0,
+    "rolling_3m_avg": 2.0
+   },
+   {
+    "month": "2012-08",
+    "tickets": 3,
+    "mom_growth_pct": 50.0,
+    "rolling_3m_avg": 2.3
+   },
+   {
+    "month": "2012-09",
+    "tickets": 1,
+    "mom_growth_pct": -66.7,
+    "rolling_3m_avg": 2.0
+   },
+   {
+    "month": "2012-10",
+    "tickets": 6,
+    "mom_growth_pct": 500.0,
+    "rolling_3m_avg": 3.3
+   },
+   {
+    "month": "2012-11",
+    "tickets": 1,
+    "mom_growth_pct": -83.3,
+    "rolling_3m_avg": 2.7
+   },
+   {
+    "month": "2012-12",
+    "tickets": 2,
+    "mom_growth_pct": 100.0,
+    "rolling_3m_avg": 3.0
+   },
+   {
+    "month": "2013-01",
+    "tickets": 764,
+    "mom_growth_pct": 38100.0,
+    "rolling_3m_avg": 255.7
+   },
+   {
+    "month": "2013-02",
+    "tickets": 828,
+    "mom_growth_pct": 8.4,
+    "rolling_3m_avg": 531.3
+   },
+   {
+    "month": "2013-03",
+    "tickets": 869,
+    "mom_growth_pct": 5.0,
+    "rolling_3m_avg": 820.3
+   },
+   {
+    "month": "2013-04",
+    "tickets": 1196,
+    "mom_growth_pct": 37.6,
+    "rolling_3m_avg": 964.3
+   },
+   {
+    "month": "2013-05",
+    "tickets": 825,
+    "mom_growth_pct": -31.0,
+    "rolling_3m_avg": 963.3
+   },
+   {
+    "month": "2013-06",
+    "tickets": 796,
+    "mom_growth_pct": -3.5,
+    "rolling_3m_avg": 939.0
+   },
+   {
+    "month": "2013-07",
+    "tickets": 898,
+    "mom_growth_pct": 12.8,
+    "rolling_3m_avg": 839.7
+   },
+   {
+    "month": "2013-08",
+    "tickets": 761,
+    "mom_growth_pct": -15.3,
+    "rolling_3m_avg": 818.3
+   },
+   {
+    "month": "2013-09",
+    "tickets": 1516,
+    "mom_growth_pct": 99.2,
+    "rolling_3m_avg": 1058.3
+   },
+   {
+    "month": "2013-10",
+    "tickets": 5803,
+    "mom_growth_pct": 282.8,
+    "rolling_3m_avg": 2693.3
+   },
+   {
+    "month": "2013-11",
+    "tickets": 6063,
+    "mom_growth_pct": 4.5,
+    "rolling_3m_avg": 4460.7
+   },
+   {
+    "month": "2013-12",
+    "tickets": 4287,
+    "mom_growth_pct": -29.3,
+    "rolling_3m_avg": 5384.3
+   },
+   {
+    "month": "2014-01",
+    "tickets": 5763,
+    "mom_growth_pct": 34.4,
+    "rolling_3m_avg": 5371.0
+   },
+   {
+    "month": "2014-02",
+    "tickets": 4476,
+    "mom_growth_pct": -22.3,
+    "rolling_3m_avg": 4842.0
+   },
+   {
+    "month": "2014-03",
+    "tickets": 4797,
+    "mom_growth_pct": 7.2,
+    "rolling_3m_avg": 5012.0
+   },
+   {
+    "month": "2014-04",
+    "tickets": 764,
+    "mom_growth_pct": -84.1,
+    "rolling_3m_avg": 3345.7
+   },
+   {
+    "month": "2014-05",
+    "tickets": 724,
+    "mom_growth_pct": -5.2,
+    "rolling_3m_avg": 2095.0
+   },
+   {
+    "month": "2014-06",
+    "tickets": 1155,
+    "mom_growth_pct": 59.5,
+    "rolling_3m_avg": 881.0
+   },
+   {
+    "month": "2014-07",
+    "tickets": 1040,
+    "mom_growth_pct": -10.0,
+    "rolling_3m_avg": 973.0
+   },
+   {
+    "month": "2014-08",
+    "tickets": 375,
+    "mom_growth_pct": -63.9,
+    "rolling_3m_avg": 856.7
+   },
+   {
+    "month": "2014-09",
+    "tickets": 368,
+    "mom_growth_pct": -1.9,
+    "rolling_3m_avg": 594.3
+   },
+   {
+    "month": "2014-10",
+    "tickets": 1090,
+    "mom_growth_pct": 196.2,
+    "rolling_3m_avg": 611.0
+   },
+   {
+    "month": "2014-11",
+    "tickets": 773,
+    "mom_growth_pct": -29.1,
+    "rolling_3m_avg": 743.7
+   },
+   {
+    "month": "2014-12",
+    "tickets": 654,
+    "mom_growth_pct": -15.4,
+    "rolling_3m_avg": 839.0
+   }
+  ],
+  "ci_hotspots": [
+   {
+    "ci_cat": "application",
+    "ci_subcat": "Server Based Application",
+    "tickets": 17478,
+    "reopen_rate": 0.0556,
+    "mean_resolution_hrs": 546.5,
+    "rank_in_category": 1
+   },
+   {
+    "ci_cat": "application",
+    "ci_subcat": "Web Based Application",
+    "tickets": 9022,
+    "reopen_rate": 0.0387,
+    "mean_resolution_hrs": 628.1,
+    "rank_in_category": 2
+   },
+   {
+    "ci_cat": "subapplication",
+    "ci_subcat": "Web Based Application",
+    "tickets": 6289,
+    "reopen_rate": 0.0469,
+    "mean_resolution_hrs": 409.1,
+    "rank_in_category": 1
+   },
+   {
+    "ci_cat": "application",
+    "ci_subcat": "Desktop Application",
+    "tickets": 3876,
+    "reopen_rate": 0.0333,
+    "mean_resolution_hrs": 580.6,
+    "rank_in_category": 3
+   },
+   {
+    "ci_cat": "computer",
+    "ci_subcat": "Laptop",
+    "tickets": 1921,
+    "reopen_rate": 0.0427,
+    "mean_resolution_hrs": 1000.7,
+    "rank_in_category": 1
+   },
+   {
+    "ci_cat": "subapplication",
+    "ci_subcat": "Server Based Application",
+    "tickets": 1332,
+    "reopen_rate": 0.0353,
+    "mean_resolution_hrs": 181.8,
+    "rank_in_category": 2
+   },
+   {
+    "ci_cat": "computer",
+    "ci_subcat": "Banking Device",
+    "tickets": 916,
+    "reopen_rate": 0.0087,
+    "mean_resolution_hrs": 488.6,
+    "rank_in_category": 2
+   },
+   {
+    "ci_cat": "storage",
+    "ci_subcat": "SAN",
+    "tickets": 549,
+    "reopen_rate": 0.0164,
+    "mean_resolution_hrs": 644.2,
+    "rank_in_category": 1
+   },
+   {
+    "ci_cat": "computer",
+    "ci_subcat": "Desktop",
+    "tickets": 423,
+    "reopen_rate": 0.0567,
+    "mean_resolution_hrs": 892.0,
+    "rank_in_category": 3
+   },
+   {
+    "ci_cat": "hardware",
+    "ci_subcat": "DataCenterEquipment",
+    "tickets": 277,
+    "reopen_rate": 0.0253,
+    "mean_resolution_hrs": 534.3,
+    "rank_in_category": 1
+   },
+   {
+    "ci_cat": "software",
+    "ci_subcat": "System Software",
+    "tickets": 272,
+    "reopen_rate": 0.0368,
+    "mean_resolution_hrs": 266.2,
+    "rank_in_category": 1
+   },
+   {
+    "ci_cat": "displaydevice",
+    "ci_subcat": "Monitor",
+    "tickets": 212,
+    "reopen_rate": 0.0236,
+    "mean_resolution_hrs": 1097.0,
+    "rank_in_category": 1
+   },
+   {
+    "ci_cat": "database",
+    "ci_subcat": "Database",
+    "tickets": 211,
+    "reopen_rate": 0.1137,
+    "mean_resolution_hrs": 110.1,
+    "rank_in_category": 1
+   },
+   {
+    "ci_cat": "storage",
+    "ci_subcat": "Controller",
+    "tickets": 146,
+    "reopen_rate": 0.0205,
+    "mean_resolution_hrs": 147.9,
+    "rank_in_category": 2
+   },
+   {
+    "ci_cat": "subapplication",
+    "ci_subcat": "Citrix",
+    "tickets": 133,
+    "reopen_rate": 0.0075,
+    "mean_resolution_hrs": 864.7,
+    "rank_in_category": 3
+   },
+   {
+    "ci_cat": null,
+    "ci_subcat": null,
+    "tickets": 111,
+    "reopen_rate": 0.0721,
+    "mean_resolution_hrs": 440.8,
+    "rank_in_category": 1
+   },
+   {
+    "ci_cat": "officeelectronics",
+    "ci_subcat": "Printer",
+    "tickets": 88,
+    "reopen_rate": 0.0455,
+    "mean_resolution_hrs": 180.8,
+    "rank_in_category": 1
+   },
+   {
+    "ci_cat": "officeelectronics",
+    "ci_subcat": "Scanner",
+    "tickets": 64,
+    "reopen_rate": 0.0625,
+    "mean_resolution_hrs": 479.5,
+    "rank_in_category": 2
+   },
+   {
+    "ci_cat": "hardware",
+    "ci_subcat": "Migration placeholder",
+    "tickets": 60,
+    "reopen_rate": 0.0333,
+    "mean_resolution_hrs": 214.3,
+    "rank_in_category": 2
+   },
+   {
+    "ci_cat": "software",
+    "ci_subcat": "Automation Software",
+    "tickets": 55,
+    "reopen_rate": 0.0727,
+    "mean_resolution_hrs": 395.8,
+    "rank_in_category": 2
+   }
+  ],
+  "reassignment_impact": [
+   {
+    "reassignments": "0",
+    "tickets": 25235,
+    "median_resolution_hrs": 2.2,
+    "reopen_rate": 0.0215
+   },
+   {
+    "reassignments": "1",
+    "tickets": 6131,
+    "median_resolution_hrs": 28.3,
+    "reopen_rate": 0.0377
+   },
+   {
+    "reassignments": "2-3",
+    "tickets": 6373,
+    "median_resolution_hrs": 139.5,
+    "reopen_rate": 0.0681
+   },
+   {
+    "reassignments": "4-7",
+    "tickets": 2504,
+    "median_resolution_hrs": 596.9,
+    "reopen_rate": 0.1681
+   },
+   {
+    "reassignments": "8+",
+    "tickets": 771,
+    "median_resolution_hrs": 1053.0,
+    "reopen_rate": 0.2464
+   }
+  ],
+  "closure_codes": [
+   {
+    "closure_code": "Other",
+    "tickets": 16471,
+    "share": 0.3534
+   },
+   {
+    "closure_code": "Software",
+    "tickets": 13027,
+    "share": 0.2795
+   },
+   {
+    "closure_code": "User error",
+    "tickets": 3554,
+    "share": 0.0763
+   },
+   {
+    "closure_code": "No error - works as designed",
+    "tickets": 3530,
+    "share": 0.0757
+   },
+   {
+    "closure_code": "Hardware",
+    "tickets": 2999,
+    "share": 0.0643
+   },
+   {
+    "closure_code": "Data",
+    "tickets": 2209,
+    "share": 0.0474
+   },
+   {
+    "closure_code": "Unknown",
+    "tickets": 1590,
+    "share": 0.0341
+   },
+   {
+    "closure_code": "Operator error",
+    "tickets": 1539,
+    "share": 0.033
+   }
+  ],
+  "load_heatmap": [
+   {
+    "weekday": 0,
+    "hour": 0,
+    "tickets": 8
+   },
+   {
+    "weekday": 0,
+    "hour": 1,
+    "tickets": 5
+   },
+   {
+    "weekday": 0,
+    "hour": 2,
+    "tickets": 2
+   },
+   {
+    "weekday": 0,
+    "hour": 3,
+    "tickets": 3
+   },
+   {
+    "weekday": 0,
+    "hour": 4,
+    "tickets": 1
+   },
+   {
+    "weekday": 0,
+    "hour": 5,
+    "tickets": 5
+   },
+   {
+    "weekday": 0,
+    "hour": 6,
+    "tickets": 5
+   },
+   {
+    "weekday": 0,
+    "hour": 7,
+    "tickets": 26
+   },
+   {
+    "weekday": 0,
+    "hour": 8,
+    "tickets": 201
+   },
+   {
+    "weekday": 0,
+    "hour": 9,
+    "tickets": 399
+   },
+   {
+    "weekday": 0,
+    "hour": 10,
+    "tickets": 416
+   },
+   {
+    "weekday": 0,
+    "hour": 11,
+    "tickets": 449
+   },
+   {
+    "weekday": 0,
+    "hour": 12,
+    "tickets": 261
+   },
+   {
+    "weekday": 0,
+    "hour": 13,
+    "tickets": 308
+   },
+   {
+    "weekday": 0,
+    "hour": 14,
+    "tickets": 339
+   },
+   {
+    "weekday": 0,
+    "hour": 15,
+    "tickets": 324
+   },
+   {
+    "weekday": 0,
+    "hour": 16,
+    "tickets": 269
+   },
+   {
+    "weekday": 0,
+    "hour": 17,
+    "tickets": 68
+   },
+   {
+    "weekday": 0,
+    "hour": 18,
+    "tickets": 13
+   },
+   {
+    "weekday": 0,
+    "hour": 19,
+    "tickets": 6
+   },
+   {
+    "weekday": 0,
+    "hour": 20,
+    "tickets": 6
+   },
+   {
+    "weekday": 0,
+    "hour": 21,
+    "tickets": 1
+   },
+   {
+    "weekday": 0,
+    "hour": 22,
+    "tickets": 3
+   },
+   {
+    "weekday": 0,
+    "hour": 23,
+    "tickets": 4
+   },
+   {
+    "weekday": 1,
+    "hour": 0,
+    "tickets": 5
+   },
+   {
+    "weekday": 1,
+    "hour": 1,
+    "tickets": 3
+   },
+   {
+    "weekday": 1,
+    "hour": 2,
+    "tickets": 2
+   },
+   {
+    "weekday": 1,
+    "hour": 4,
+    "tickets": 2
+   },
+   {
+    "weekday": 1,
+    "hour": 5,
+    "tickets": 4
+   },
+   {
+    "weekday": 1,
+    "hour": 6,
+    "tickets": 7
+   },
+   {
+    "weekday": 1,
+    "hour": 7,
+    "tickets": 112
+   },
+   {
+    "weekday": 1,
+    "hour": 8,
+    "tickets": 605
+   },
+   {
+    "weekday": 1,
+    "hour": 9,
+    "tickets": 930
+   },
+   {
+    "weekday": 1,
+    "hour": 10,
+    "tickets": 1070
+   },
+   {
+    "weekday": 1,
+    "hour": 11,
+    "tickets": 1053
+   },
+   {
+    "weekday": 1,
+    "hour": 12,
+    "tickets": 754
+   },
+   {
+    "weekday": 1,
+    "hour": 13,
+    "tickets": 890
+   },
+   {
+    "weekday": 1,
+    "hour": 14,
+    "tickets": 1017
+   },
+   {
+    "weekday": 1,
+    "hour": 15,
+    "tickets": 945
+   },
+   {
+    "weekday": 1,
+    "hour": 16,
+    "tickets": 790
+   },
+   {
+    "weekday": 1,
+    "hour": 17,
+    "tickets": 209
+   },
+   {
+    "weekday": 1,
+    "hour": 18,
+    "tickets": 26
+   },
+   {
+    "weekday": 1,
+    "hour": 19,
+    "tickets": 22
+   },
+   {
+    "weekday": 1,
+    "hour": 20,
+    "tickets": 5
+   },
+   {
+    "weekday": 1,
+    "hour": 21,
+    "tickets": 7
+   },
+   {
+    "weekday": 1,
+    "hour": 22,
+    "tickets": 2
+   },
+   {
+    "weekday": 1,
+    "hour": 23,
+    "tickets": 1
+   },
+   {
+    "weekday": 2,
+    "hour": 0,
+    "tickets": 1
+   },
+   {
+    "weekday": 2,
+    "hour": 1,
+    "tickets": 3
+   },
+   {
+    "weekday": 2,
+    "hour": 2,
+    "tickets": 7
+   },
+   {
+    "weekday": 2,
+    "hour": 3,
+    "tickets": 6
+   },
+   {
+    "weekday": 2,
+    "hour": 4,
+    "tickets": 7
+   },
+   {
+    "weekday": 2,
+    "hour": 5,
+    "tickets": 5
+   },
+   {
+    "weekday": 2,
+    "hour": 6,
+    "tickets": 6
+   },
+   {
+    "weekday": 2,
+    "hour": 7,
+    "tickets": 125
+   },
+   {
+    "weekday": 2,
+    "hour": 8,
+    "tickets": 563
+   },
+   {
+    "weekday": 2,
+    "hour": 9,
+    "tickets": 1120
+   },
+   {
+    "weekday": 2,
+    "hour": 10,
+    "tickets": 1031
+   },
+   {
+    "weekday": 2,
+    "hour": 11,
+    "tickets": 1161
+   },
+   {
+    "weekday": 2,
+    "hour": 12,
+    "tickets": 805
+   },
+   {
+    "weekday": 2,
+    "hour": 13,
+    "tickets": 867
+   },
+   {
+    "weekday": 2,
+    "hour": 14,
+    "tickets": 1001
+   },
+   {
+    "weekday": 2,
+    "hour": 15,
+    "tickets": 969
+   },
+   {
+    "weekday": 2,
+    "hour": 16,
+    "tickets": 774
+   },
+   {
+    "weekday": 2,
+    "hour": 17,
+    "tickets": 207
+   },
+   {
+    "weekday": 2,
+    "hour": 18,
+    "tickets": 55
+   },
+   {
+    "weekday": 2,
+    "hour": 19,
+    "tickets": 15
+   },
+   {
+    "weekday": 2,
+    "hour": 20,
+    "tickets": 4
+   },
+   {
+    "weekday": 2,
+    "hour": 21,
+    "tickets": 7
+   },
+   {
+    "weekday": 2,
+    "hour": 22,
+    "tickets": 2
+   },
+   {
+    "weekday": 3,
+    "hour": 0,
+    "tickets": 6
+   },
+   {
+    "weekday": 3,
+    "hour": 1,
+    "tickets": 2
+   },
+   {
+    "weekday": 3,
+    "hour": 2,
+    "tickets": 3
+   },
+   {
+    "weekday": 3,
+    "hour": 3,
+    "tickets": 3
+   },
+   {
+    "weekday": 3,
+    "hour": 4,
+    "tickets": 7
+   },
+   {
+    "weekday": 3,
+    "hour": 5,
+    "tickets": 5
+   },
+   {
+    "weekday": 3,
+    "hour": 6,
+    "tickets": 4
+   },
+   {
+    "weekday": 3,
+    "hour": 7,
+    "tickets": 90
+   },
+   {
+    "weekday": 3,
+    "hour": 8,
+    "tickets": 480
+   },
+   {
+    "weekday": 3,
+    "hour": 9,
+    "tickets": 1019
+   },
+   {
+    "weekday": 3,
+    "hour": 10,
+    "tickets": 1078
+   },
+   {
+    "weekday": 3,
+    "hour": 11,
+    "tickets": 1009
+   },
+   {
+    "weekday": 3,
+    "hour": 12,
+    "tickets": 646
+   },
+   {
+    "weekday": 3,
+    "hour": 13,
+    "tickets": 702
+   },
+   {
+    "weekday": 3,
+    "hour": 14,
+    "tickets": 885
+   },
+   {
+    "weekday": 3,
+    "hour": 15,
+    "tickets": 902
+   },
+   {
+    "weekday": 3,
+    "hour": 16,
+    "tickets": 685
+   },
+   {
+    "weekday": 3,
+    "hour": 17,
+    "tickets": 225
+   },
+   {
+    "weekday": 3,
+    "hour": 18,
+    "tickets": 24
+   },
+   {
+    "weekday": 3,
+    "hour": 19,
+    "tickets": 13
+   },
+   {
+    "weekday": 3,
+    "hour": 20,
+    "tickets": 11
+   },
+   {
+    "weekday": 3,
+    "hour": 21,
+    "tickets": 8
+   },
+   {
+    "weekday": 3,
+    "hour": 22,
+    "tickets": 6
+   },
+   {
+    "weekday": 3,
+    "hour": 23,
+    "tickets": 9
+   },
+   {
+    "weekday": 4,
+    "hour": 0,
+    "tickets": 2
+   },
+   {
+    "weekday": 4,
+    "hour": 1,
+    "tickets": 3
+   },
+   {
+    "weekday": 4,
+    "hour": 2,
+    "tickets": 3
+   },
+   {
+    "weekday": 4,
+    "hour": 3,
+    "tickets": 3
+   },
+   {
+    "weekday": 4,
+    "hour": 4,
+    "tickets": 3
+   },
+   {
+    "weekday": 4,
+    "hour": 5,
+    "tickets": 6
+   },
+   {
+    "weekday": 4,
+    "hour": 6,
+    "tickets": 9
+   },
+   {
+    "weekday": 4,
+    "hour": 7,
+    "tickets": 96
+   },
+   {
+    "weekday": 4,
+    "hour": 8,
+    "tickets": 605
+   },
+   {
+    "weekday": 4,
+    "hour": 9,
+    "tickets": 1112
+   },
+   {
+    "weekday": 4,
+    "hour": 10,
+    "tickets": 1225
+   },
+   {
+    "weekday": 4,
+    "hour": 11,
+    "tickets": 1264
+   },
+   {
+    "weekday": 4,
+    "hour": 12,
+    "tickets": 938
+   },
+   {
+    "weekday": 4,
+    "hour": 13,
+    "tickets": 934
+   },
+   {
+    "weekday": 4,
+    "hour": 14,
+    "tickets": 1003
+   },
+   {
+    "weekday": 4,
+    "hour": 15,
+    "tickets": 1001
+   },
+   {
+    "weekday": 4,
+    "hour": 16,
+    "tickets": 754
+   },
+   {
+    "weekday": 4,
+    "hour": 17,
+    "tickets": 243
+   },
+   {
+    "weekday": 4,
+    "hour": 18,
+    "tickets": 45
+   },
+   {
+    "weekday": 4,
+    "hour": 19,
+    "tickets": 35
+   },
+   {
+    "weekday": 4,
+    "hour": 20,
+    "tickets": 6
+   },
+   {
+    "weekday": 4,
+    "hour": 21,
+    "tickets": 10
+   },
+   {
+    "weekday": 4,
+    "hour": 22,
+    "tickets": 4
+   },
+   {
+    "weekday": 4,
+    "hour": 23,
+    "tickets": 3
+   },
+   {
+    "weekday": 5,
+    "hour": 0,
+    "tickets": 3
+   },
+   {
+    "weekday": 5,
+    "hour": 1,
+    "tickets": 2
+   },
+   {
+    "weekday": 5,
+    "hour": 2,
+    "tickets": 3
+   },
+   {
+    "weekday": 5,
+    "hour": 3,
+    "tickets": 3
+   },
+   {
+    "weekday": 5,
+    "hour": 4,
+    "tickets": 1
+   },
+   {
+    "weekday": 5,
+    "hour": 5,
+    "tickets": 5
+   },
+   {
+    "weekday": 5,
+    "hour": 6,
+    "tickets": 13
+   },
+   {
+    "weekday": 5,
+    "hour": 7,
+    "tickets": 73
+   },
+   {
+    "weekday": 5,
+    "hour": 8,
+    "tickets": 426
+   },
+   {
+    "weekday": 5,
+    "hour": 9,
+    "tickets": 896
+   },
+   {
+    "weekday": 5,
+    "hour": 10,
+    "tickets": 938
+   },
+   {
+    "weekday": 5,
+    "hour": 11,
+    "tickets": 847
+   },
+   {
+    "weekday": 5,
+    "hour": 12,
+    "tickets": 616
+   },
+   {
+    "weekday": 5,
+    "hour": 13,
+    "tickets": 658
+   },
+   {
+    "weekday": 5,
+    "hour": 14,
+    "tickets": 729
+   },
+   {
+    "weekday": 5,
+    "hour": 15,
+    "tickets": 732
+   },
+   {
+    "weekday": 5,
+    "hour": 16,
+    "tickets": 578
+   },
+   {
+    "weekday": 5,
+    "hour": 17,
+    "tickets": 158
+   },
+   {
+    "weekday": 5,
+    "hour": 18,
+    "tickets": 28
+   },
+   {
+    "weekday": 5,
+    "hour": 19,
+    "tickets": 11
+   },
+   {
+    "weekday": 5,
+    "hour": 20,
+    "tickets": 4
+   },
+   {
+    "weekday": 5,
+    "hour": 21,
+    "tickets": 3
+   },
+   {
+    "weekday": 5,
+    "hour": 22,
+    "tickets": 5
+   },
+   {
+    "weekday": 5,
+    "hour": 23,
+    "tickets": 4
+   },
+   {
+    "weekday": 6,
+    "hour": 0,
+    "tickets": 28
+   },
+   {
+    "weekday": 6,
+    "hour": 1,
+    "tickets": 26
+   },
+   {
+    "weekday": 6,
+    "hour": 2,
+    "tickets": 3
+   },
+   {
+    "weekday": 6,
+    "hour": 4,
+    "tickets": 3
+   },
+   {
+    "weekday": 6,
+    "hour": 5,
+    "tickets": 2
+   },
+   {
+    "weekday": 6,
+    "hour": 6,
+    "tickets": 11
+   },
+   {
+    "weekday": 6,
+    "hour": 7,
+    "tickets": 25
+   },
+   {
+    "weekday": 6,
+    "hour": 8,
+    "tickets": 145
+   },
+   {
+    "weekday": 6,
+    "hour": 9,
+    "tickets": 322
+   },
+   {
+    "weekday": 6,
+    "hour": 10,
+    "tickets": 300
+   },
+   {
+    "weekday": 6,
+    "hour": 11,
+    "tickets": 274
+   },
+   {
+    "weekday": 6,
+    "hour": 12,
+    "tickets": 211
+   },
+   {
+    "weekday": 6,
+    "hour": 13,
+    "tickets": 238
+   },
+   {
+    "weekday": 6,
+    "hour": 14,
+    "tickets": 275
+   },
+   {
+    "weekday": 6,
+    "hour": 15,
+    "tickets": 259
+   },
+   {
+    "weekday": 6,
+    "hour": 16,
+    "tickets": 203
+   },
+   {
+    "weekday": 6,
+    "hour": 17,
+    "tickets": 62
+   },
+   {
+    "weekday": 6,
+    "hour": 18,
+    "tickets": 12
+   },
+   {
+    "weekday": 6,
+    "hour": 19,
+    "tickets": 3
+   },
+   {
+    "weekday": 6,
+    "hour": 20,
+    "tickets": 8
+   },
+   {
+    "weekday": 6,
+    "hour": 21,
+    "tickets": 5
+   },
+   {
+    "weekday": 6,
+    "hour": 22,
+    "tickets": 2
+   }
+  ],
+  "kb_root_causes": [
+   {
+    "category": "Media Pipeline",
+    "root_cause": "Outdated codec library cannot handle new source file profile",
+    "incidents": 22,
+    "sla_met_rate": 0.682,
+    "mean_resolution_hrs": 45.3
+   },
+   {
+    "category": "Performance",
+    "root_cause": "CDN cache purged/invalidated globally, causing cache misses",
+    "incidents": 22,
+    "sla_met_rate": 0.864,
+    "mean_resolution_hrs": 22.9
+   },
+   {
+    "category": "Storage",
+    "root_cause": "Old media assets and temporary transcode files were never archived, filling the primary volume",
+    "incidents": 22,
+    "sla_met_rate": 0.818,
+    "mean_resolution_hrs": 24.2
+   },
+   {
+    "category": "Database",
+    "root_cause": "Missing indexes cause full table scans on high-traffic queries",
+    "incidents": 21,
+    "sla_met_rate": 0.524,
+    "mean_resolution_hrs": 24.9
+   },
+   {
+    "category": "Media Pipeline",
+    "root_cause": "Streaming service hung and network interface stopped forwarding packets",
+    "incidents": 21,
+    "sla_met_rate": 0.571,
+    "mean_resolution_hrs": 44.8
+   },
+   {
+    "category": "Performance",
+    "root_cause": "Processing parameters (thread count/quality preset) set too aggressively for the host",
+    "incidents": 21,
+    "sla_met_rate": 0.762,
+    "mean_resolution_hrs": 28.8
+   },
+   {
+    "category": "Security",
+    "root_cause": "Credential-stuffing / brute-force attack against exposed login endpoint",
+    "incidents": 21,
+    "sla_met_rate": 0.714,
+    "mean_resolution_hrs": 33.8
+   },
+   {
+    "category": "Configuration",
+    "root_cause": "Flag targeting rule set to all users by mistake",
+    "incidents": 17,
+    "sla_met_rate": 0.882,
+    "mean_resolution_hrs": 18.9
+   },
+   {
+    "category": "Application",
+    "root_cause": "New release introduced a code defect in a common request path",
+    "incidents": 16,
+    "sla_met_rate": 0.5,
+    "mean_resolution_hrs": 29.7
+   },
+   {
+    "category": "Database",
+    "root_cause": "Each app instance opens its own large pool; scale-out exceeded DB max_connections",
+    "incidents": 16,
+    "sla_met_rate": 0.75,
+    "mean_resolution_hrs": 24.9
+   },
+   {
+    "category": "Media Pipeline",
+    "root_cause": "DRM provider credential/certificate expired",
+    "incidents": 16,
+    "sla_met_rate": 0.625,
+    "mean_resolution_hrs": 30.9
+   },
+   {
+    "category": "Storage",
+    "root_cause": "NFS server was restarted/failed over and clients kept stale file handles",
+    "incidents": 16,
+    "sla_met_rate": 0.875,
+    "mean_resolution_hrs": 32.2
+   },
+   {
+    "category": "Application",
+    "root_cause": "Liveness probe too aggressive - app needs longer warm-up than probe allows",
+    "incidents": 15,
+    "sla_met_rate": 0.667,
+    "mean_resolution_hrs": 31.6
+   },
+   {
+    "category": "Configuration",
+    "root_cause": "Deployment pipeline used the wrong environment variable file",
+    "incidents": 15,
+    "sla_met_rate": 0.467,
+    "mean_resolution_hrs": 54.2
+   },
+   {
+    "category": "Hardware",
+    "root_cause": "Failed chassis fan",
+    "incidents": 15,
+    "sla_met_rate": 0.933,
+    "mean_resolution_hrs": 22.1
+   }
+  ],
+  "stream_event_types": [
+   {
+    "type": "ticket.created",
+    "events": 3000
+   },
+   {
+    "type": "ticket.resolved",
+    "events": 2835
+   },
+   {
+    "type": "alert.sla_breached",
+    "events": 1592
+   },
+   {
+    "type": "alert.major_incident",
+    "events": 117
+   },
+   {
+    "type": "alert.sla_at_risk",
+    "events": 50
+   }
+  ],
+  "stream_alerts_by_category": [
+   {
+    "type": "alert.sla_breached",
+    "category": "Server Based Application",
+    "alerts": 591
+   },
+   {
+    "type": "alert.sla_breached",
+    "category": "Web Based Application",
+    "alerts": 499
+   },
+   {
+    "type": "alert.sla_breached",
+    "category": "Desktop Application",
+    "alerts": 169
+   },
+   {
+    "type": "alert.sla_breached",
+    "category": "Laptop",
+    "alerts": 88
+   },
+   {
+    "type": "alert.major_incident",
+    "category": "Server Based Application",
+    "alerts": 62
+   },
+   {
+    "type": "alert.sla_breached",
+    "category": "SAP",
+    "alerts": 51
+   },
+   {
+    "type": "alert.major_incident",
+    "category": "Web Based Application",
+    "alerts": 49
+   },
+   {
+    "type": "alert.sla_breached",
+    "category": "Banking Device",
+    "alerts": 46
+   },
+   {
+    "type": "alert.sla_breached",
+    "category": "Client Based Application",
+    "alerts": 25
+   },
+   {
+    "type": "alert.sla_at_risk",
+    "category": "Server Based Application",
+    "alerts": 24
+   },
+   {
+    "type": "alert.sla_breached",
+    "category": "Desktop",
+    "alerts": 22
+   },
+   {
+    "type": "alert.sla_breached",
+    "category": "Citrix",
+    "alerts": 21
+   }
+  ],
+  "stream_query_quality": []
+ }
+}

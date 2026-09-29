@@ -17,6 +17,58 @@ interface Cluster {
   cis: string[]; regions: string[]; major_incident_suspected: boolean;
 }
 interface Emerging { window_start: string; window_end: string; incidents_in_window: number; clusters: Cluster[] }
+type Row = Record<string, string | number | boolean | null>;
+interface WarehouseAnalytics {
+  generated_at: string; sqlite_version: string; tickets: number; fact_indexes: number; seconds: number;
+  optimisation: { base_table_ms: number; tuned_ms: number; speedup: number };
+  cross_check: { max_abs_diff_hrs: number };
+  ml: { selected: string; roc_auc: number; pr_auc: number; accuracy: number; baseline_accuracy: number; split: string; test_rows: number; task: string };
+  tables: Record<string, Row[]>;
+}
+
+function WarehouseSection() {
+  const [a, setA] = useState<WarehouseAnalytics | null>(null);
+  const [missing, setMissing] = useState<string | null>(null);
+  useEffect(() => { api<WarehouseAnalytics>("api/v1/insights/analytics").then(setA).catch((x) => setMissing(x.message)); }, []);
+  if (missing) return <Alert>{missing}</Alert>;
+  if (!a) return <Spinner label="Loading warehouse analytics..." />;
+  const t = a.tables;
+  const reassign = (t.reassignment_impact ?? []).map((r) => ({ label: String(r.reassignments), value: Number(r.median_resolution_hrs) }));
+  const monthly = (t.monthly_trend ?? []).filter((r) => Number(r.tickets) > 50).map((r) => ({ label: String(r.month), value: Number(r.tickets) }));
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Metric label="Real tickets analysed" value={a.tickets.toLocaleString()} sub={`SQLite ${a.sqlite_version} · ${a.seconds}s end to end`} />
+        <Metric label="Query speed-up" value={`×${a.optimisation.speedup}`} sub={`covering indexes: ${a.optimisation.base_table_ms} → ${a.optimisation.tuned_ms} ms`} />
+        <Metric label="Long-running ticket model" value={`AUC ${a.ml.roc_auc.toFixed(3)}`} sub={`scikit-learn ${a.ml.selected.replace("_", " ")}`} />
+        <Metric label="SQL vs pandas check" value={`${a.cross_check.max_abs_diff_hrs} h`} sub="max difference in medians" />
+      </div>
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <Card title="Ticket volume per month (real ServiceNow data)"><LineChart data={monthly} /></Card>
+        <Card title="Median resolution hours by number of reassignments">
+          <VBarChart data={reassign} format={(v) => `${v.toFixed(0)} h`} height={200} />
+          <p className="mt-3 text-xs text-ink-2">Every hand-off between teams adds waiting time - the case for routing tickets right the first time (triage).</p>
+        </Card>
+      </div>
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <Card title="SLA and resolution by priority (window-function medians)"><DataTable rows={t.priority_sla ?? []} /></Card>
+        <Card title="Hot-spot configuration items (RANK() over category)">
+          <DataTable rows={(t.ci_hotspots ?? []).slice(0, 8)} columns={["ci_cat", "ci_subcat", "tickets", "mean_resolution_hrs", "rank_in_category"]} />
+        </Card>
+      </div>
+      {t.stream_event_types && (
+        <Card className="mt-6" title="Live event stream (Kafka warehouse sink)">
+          <div className="grid gap-6 lg:grid-cols-2">
+            <DataTable rows={t.stream_event_types} />
+            {t.stream_alerts_by_category?.length ? <DataTable rows={t.stream_alerts_by_category.slice(0, 8)} /> : <p className="text-sm text-muted">No alerts yet.</p>}
+          </div>
+        </Card>
+      )}
+      <p className="mt-3 text-xs text-muted">{a.ml.task} · {a.ml.split} · {a.ml.test_rows.toLocaleString()} test rows · accuracy {a.ml.accuracy} (always-negative
+        baseline {a.ml.baseline_accuracy}) · generated {new Date(a.generated_at).toLocaleString()}</p>
+    </>
+  );
+}
 
 export default function InsightsPage() {
   const [s, setS] = useState<Stats | null>(null);
@@ -94,6 +146,10 @@ export default function InsightsPage() {
           </div>
         )}
       </Card>
+
+      <h2 className="mb-1 mt-10 text-lg font-semibold text-ink">Real-ticket analytics (SQL warehouse)</h2>
+      <p className="mb-4 text-sm text-ink-2">Optimised SQL (CTEs, window functions, covering indexes) and a scikit-learn model over all 46,606 real ServiceNow tickets, plus metrics from the live event stream. Produced by <code>pipelines/analytics.py</code>.</p>
+      <WarehouseSection />
     </>
   );
 }

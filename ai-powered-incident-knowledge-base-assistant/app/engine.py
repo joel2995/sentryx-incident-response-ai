@@ -12,6 +12,7 @@ from app.core.logging import get_logger
 from app.feedback.store import FeedbackStore
 from app.llm.openrouter_client import LLMUnavailable, OpenRouterClient, parse_json
 from app.llm.prompts import KB_DRAFT_SYSTEM
+from app.observability.tracing import current_trace_id, traceable
 from app.retrieval.bm25 import BM25Index
 from app.retrieval.embeddings import Embedder
 from app.retrieval.hybrid import HybridRetriever, RetrievalResult
@@ -31,6 +32,7 @@ from app.schemas.models import (
     TriageRequest,
     ValidationReport,
 )
+from app.services.answer_selector import AnswerSelector
 from app.services.ml import ModelBundle, train_all
 from app.services.quality import assess_fix, root_cause_stats, validate_llm, validate_rules
 from app.services.rca import RCAService, emerging_incidents
@@ -72,7 +74,8 @@ class Engine:
         self.llm = reuse.llm if reuse else OpenRouterClient(self.s, transport=llm_transport)
         self.rc_stats = root_cause_stats(self.df)
         self.inc_to_rc = dict(zip(self.df["incident_id"], self.df["root_cause_id"]))
-        self.resolution = ResolutionService(self.s, self.df, self.llm, self.rc_stats)
+        self.selector = AnswerSelector.load(self.s.models_dir / "answer_selector.joblib")  # ML fallback (level 3)
+        self.resolution = ResolutionService(self.s, self.df, self.llm, self.rc_stats, self.selector)
         self.triage_svc = TriageService(self.models, self.retriever, self.llm)
         self.rca = RCAService(self.retriever, self.llm)
         from app.agents.agents import Orchestrator  # late import: agents depend on the engine
@@ -108,6 +111,8 @@ class Engine:
         return out
 
     # ------------------------------------------------------------------ use cases
+    @traceable("chain", "search", process_outputs=lambda r: {"confidence": r.confidence, "in_scope": r.in_scope,
+                                                           "results": [h.incident_id for h in r.results]})
     def search(self, query: str, filters: SearchFilters, top_k: int, options: SearchOptions, log_query: bool = True) -> SearchResponse:
         g = screen_input(query, self.s.max_query_chars)
         query = g.text
@@ -123,6 +128,9 @@ class Engine:
                                     rr.confidence, rr.in_scope, latency_ms=rr.latency_ms.get("total"))
         return resp
 
+    @traceable("chain", "resolve", process_outputs=lambda r: {
+        "in_scope": r.in_scope, "results": [h.incident_id for h in r.results], "resolution": r.resolution,
+        "validation": r.validation, "fix_accuracy": r.fix_accuracy, "llm_meta": r.llm_meta, "guardrails": r.guardrails})
     def resolve(self, query: str, filters: SearchFilters | None = None, top_k: int = 5, options: SearchOptions | None = None,
                 triage: dict | None = None, include_triage: bool = True, validate_with_llm: bool = False,
                 log_endpoint: str | None = "resolve", use_llm: bool = True) -> ResolveResponse:
@@ -169,15 +177,18 @@ class Engine:
                 lat["validation"] = round((time.perf_counter() - t) * 1000, 1)
             fix = assess_fix(rr.hits, self.df, self.rc_stats, validation, self.feedback.fix_outcomes(self.inc_to_rc))
             if meta.mode == "extractive":
-                warnings.append("LLM unavailable - extractive answer from historical fixes.")
+                warnings.append("LLM unavailable - answer selected from documented historical fixes by the ML fallback model."
+                                if self.selector.is_ml else "LLM unavailable - extractive answer from historical fixes.")
         lat["total"] = round((time.perf_counter() - t0) * 1000, 1)
+        trace_id = current_trace_id()
         qid = None
         if log_endpoint:
             qid = self.feedback.log_query(log_endpoint, query, rr.applied_filters, [h.incident_id for h in hits], rr.confidence,
-                                          rr.in_scope, meta.model_used, meta.fallback_level, meta.mode, meta.prompt_version, lat["total"])
+                                          rr.in_scope, meta.model_used, meta.fallback_level, meta.mode, meta.prompt_version, lat["total"],
+                                          trace_id=trace_id)
         return ResolveResponse(query=query, in_scope=rr.in_scope, triage=triage, results=hits, resolution=sug,
                                validation=validation, fix_accuracy=fix, llm_meta=meta, latency_ms=lat, warnings=warnings,
-                               query_log_id=qid, guardrails={"input": g.as_dict(), "output": out_guard})
+                               query_log_id=qid, guardrails={"input": g.as_dict(), "output": out_guard}, trace_id=trace_id)
 
     def validate_llm(self, query: str, resolve_output: dict) -> dict:
         """Used by the validator agent: re-validate a resolve output with the LLM judge."""

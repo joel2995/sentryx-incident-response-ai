@@ -112,14 +112,22 @@ def screen_input(text: str, max_chars: int = 2000) -> InputReport:
         return InputReport("", True, "Empty query.")
     if len(clean) > max_chars:
         STATS.hit("blocked_too_long")
+        _event("guardrail.blocked", {"check": "length", "chars": len(clean)})
         return InputReport(clean[:max_chars], True, f"Query longer than {max_chars} characters.")
     if detect_prompt_injection(clean):
         STATS.hit("blocked_prompt_injection")
+        _event("guardrail.blocked", {"check": "prompt_injection", "chars": len(clean)})  # the text itself is not shipped
         return InputReport(clean, True, "Query looks like a prompt-injection attempt; refused.")
     masked, found = mask_sensitive(clean)
     if found:
         STATS.hit("input_masked", *(f"masked_{t.lower()}" for t in found))
+        _event("guardrail.masked", {"stage": "input", "types": found})
     return InputReport(masked, masked=found)
+
+
+def _event(event_type: str, data: dict) -> None:
+    from app.events.bus import publish  # local import: the bus is optional for this module
+    publish(event_type, data)
 
 
 def mask_warning(found: list[str]) -> str:
@@ -177,6 +185,7 @@ def screen_output(sug) -> dict:
             flagged.append({"step": i, "flags": flags})
     if flagged:
         STATS.hit("output_unsafe_steps")
+        _event("guardrail.review_required", {"stage": "output", "unsafe_steps": flagged})
         labels = sorted({f for x in flagged for f in x["flags"]})
         sug.escalate = True
         reason = f"Guardrail: risky action(s) ({', '.join(labels)}) need L2 review / change approval before execution"

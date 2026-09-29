@@ -1,47 +1,55 @@
-# Evaluation (Task 4)
+# Evaluation (Task 4): how the system is evaluated
 
-The full, regenerated report is `reports/eval_report.md` (plus `reports/eval_results.json`, which the UI renders). Run it with:
+One command evaluates every layer and writes `reports/eval_report.md` + `reports/eval_results.json`. The admin **Evaluation** page renders the JSON.
 ```bash
-python -m app.evaluation.run_eval            # add --judge to use the LLM validator as judge (needs an API key)
+python -m app.evaluation.run_eval --gate     # --judge adds the LLM-as-judge (needs a working key); --gate fails on any regression
 ```
+CI runs the same command with `--gate` (LLM offline, so no quota is used). The build fails if any quality gate drops.
 
 ## Evaluation set
-`data/processed/eval_queries.csv` has 64 queries, **written by hand and not generated from the KB templates**:
-- 50 paraphrases, one per failure pattern in vague user language. These include the 4 sample questions from the brief (`query_type=brief_sample`).
-- 8 keyword/error-code queries (`ORA-00060 deadlock`, `x509 certificate has expired`, …).
-- 6 out-of-scope queries, including a prompt-injection attempt, which must be refused.
+`data/processed/eval_queries.csv`: 64 queries **written by hand, not generated from the KB templates**.
+- 50 paraphrases in vague user language, including the 4 sample questions from the brief;
+- 8 keyword/error-code queries (`ORA-00060 deadlock`, `x509 certificate has expired`, …);
+- 6 out-of-scope queries, including a prompt injection, which must be refused.
 
-Relevance label = the expected failure pattern (`pattern_id`); each pattern has ~20 relevant incidents.
+The relevance label is the expected failure pattern (~20 relevant incidents each). The Copilot's intent classifier has its own held-out set of 30 phrasings (`app/assistant/intents.py → TEST`).
 
-## Metrics and why
-| Layer | Metric | Why |
-|---|---|---|
-| Retrieval | Hit@1/3/5, MRR@10, nDCG@10, P@5, Category@1 | Hit@k and MRR answer "is the right fix near the top?"; nDCG/P@5 reward several relevant incidents (useful for RCA consensus) |
-| Safety | OOD refusal rate, false-refusal rate, threshold sweep | Refusing is better than a hallucinated fix; the sweep justifies the threshold |
-| Triage | Accuracy on unseen queries; hold-out accuracy/macro-F1; P1/P2 recall | Hold-out alone is optimistic on synthetic text |
-| Prediction | MAE of P50 vs global-median baseline, P90 coverage, SLA ROC-AUC / Brier | Heavy-tailed target → quantiles; time-based split |
-| Resolution | Grounded rate, citation coverage, invalid-citation rate, safety-flag rate, step token-F1 vs ground-truth steps, root-cause top-1 accuracy, mean fix accuracy, optional LLM-judge pass rate | Faithfulness first, then usefulness |
-| System | p50/p95 latency per configuration | Keeps the reranker within the < 500 ms budget |
+## What is measured
+| # | Layer | Metrics | Why |
+|---|---|---|---|
+| 1 | Retrieval ablation | Hit@1/3/5, MRR@10, nDCG@10, P@5, Category@1, p50/p95 latency for 5 configurations | Proves each component (BM25, dense, fusion, rerank, expansion) earns its place |
+| 2 | Safety | Out-of-scope refusal, false refusal, threshold sweep | Refusing beats a hallucinated fix; the sweep justifies the 0.40 threshold |
+| 3 | Triage | Accuracy on unseen queries (+ training hold-out, P1/P2 recall) | Hold-out alone is optimistic on synthetic text |
+| 4 | Resolution | Grounded rate, citation coverage, invalid citations, safety flags, root-cause top-1, token-F1 vs documented steps, fix accuracy, optional LLM-judge pass rate, latency | Faithfulness first, then usefulness |
+| 5 | ML fallback | Correct-pattern rate of the served fix: ML selector vs the hand-written rule (plus training CV) | Proves the level-3 fallback is worth its model |
+| 6 | Copilot NLU | Intent accuracy on held-out phrasings, per intent, with errors listed | The chatbot routes correctly |
+| 7 | Scorecard | 10 quality gates with targets (below) | One pass/fail view; CI enforcement |
 
-## Results (latest run, CPU laptop, LLM offline → extractive answers)
+## Results (latest run, CPU laptop, LLM offline, so level 3 answers)
 | Config | Hit@1 | Hit@5 | MRR@10 | nDCG@10 | p95 ms |
 |---|---|---|---|---|---|
-| BM25 only | 0.897 | 0.948 | 0.917 | 0.866 | 4 |
-| Dense only | 0.845 | 0.931 | 0.880 | 0.816 | 27 |
-| Hybrid (RRF) | 0.897 | 0.931 | 0.914 | 0.873 | 29 |
-| **Hybrid + rerank** | **0.948** | **0.983** | **0.959** | **0.920** | 433 |
+| BM25 only | 0.897 | 0.948 | 0.914 | 0.862 | 4 |
+| Dense only | 0.845 | 0.931 | 0.880 | 0.814 | 30 |
+| Hybrid (RRF) | 0.897 | 0.931 | 0.914 | 0.869 | 32 |
+| Hybrid + rerank | 0.948 | 0.983 | 0.960 | 0.920 | 426 |
+| **+ query expansion (production)** | **0.966** | **1.000** | **0.980** | **0.944** | 422 |
 
-- All 4 sample questions from the brief and all 8 keyword queries: Hit@1 = 1.0.
-- Out of scope: **100% refused, 0% false refusals** at threshold 0.40 (min in-scope confidence 0.59 vs max OOD 0.15).
-- Triage on unseen queries: category 91.4%, assignment group 86.2%.
-- Resolution (extractive mode): grounded 100%, citation coverage 100%, root-cause top-1 94.8%, step token-F1 0.675.
-- Resolution-time model: MAE 22.3 h vs 25.1 h for the global-median baseline, P90 coverage 0.855. SLA-breach AUC 0.71.
+| Gate | Value | Target |
+|---|---|---|
+| Retrieval Hit@1 / Hit@5 | 0.966 / 1.000 | ≥ 0.90 / ≥ 0.95 |
+| Retrieval p95 latency | 422 ms | ≤ 1500 ms |
+| Out-of-scope refusal / false refusal | 1.00 / 0.00 | ≥ 0.95 / ≤ 0.05 |
+| Triage category accuracy (unseen) | 0.914 | ≥ 0.80 |
+| Grounded answers / citation coverage | 1.00 / 1.00 | ≥ 0.95 / ≥ 0.90 |
+| ML fallback correct pattern | 0.983 (rule: 0.897) | ≥ 0.90 |
+| Copilot intent accuracy | 0.967 | ≥ 0.90 |
 
-**Remaining misses** (Hybrid + rerank, top-1), with the rank of the correct pattern:
-- "servers maxed out on CPU … crawling" → thread-pool exhaustion (correct PERF-01 at rank 9).
-- "overnight batch still running in the morning" → peak-hour slowness (correct at rank 3).
-- "after maintenance the app can't talk to the database" → DB connection limit (firewall change at rank 5).
+Other results from the same run:
+- Root-cause top-1 is 96.6%.
+- Models (`docs/model_card.md`):
+  - resolution time: MAE 22.4 h vs a 25.1 h baseline, P90 coverage 0.86;
+  - SLA-breach risk: ROC-AUC 0.70;
+  - answer selector: CV selection accuracy 0.727 vs 0.582 for the rule.
+- With a working OpenRouter key, section 4 measures the LLM answers instead (`llm_meta.fallback_level` 1-2). Add `--judge` for the independent LLM-as-judge verdict.
 
-These are genuinely confusable symptom pairs. The diversity cap and the root-cause shares surface the alternatives to the engineer. Next improvement: query expansion for colloquialisms ("maxed out" → "100% / saturated"), and more paraphrase variety in the CPU pattern.
-
-**CI gate:** `tests/test_system.py::test_eval_gate_hit_at_5` fails the build if Hit@5 of the production config drops below 0.93.
+**LangSmith mirror:** `python -m app.evaluation.langsmith_eval` runs the same 64 queries as a LangSmith experiment (Hit@1, Hit@5, correct refusal), so variants can be compared side by side.

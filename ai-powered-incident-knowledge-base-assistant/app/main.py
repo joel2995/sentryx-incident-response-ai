@@ -8,15 +8,21 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
-from app.api import a2a, v1, workspace
+from app.api import a2a, assistant, v1, workspace
 from app.core.config import get_settings
 from app.core.logging import get_logger, log_event, request_id_var, setup_logging
 from app.core.metrics import CONTENT_TYPE_LATEST, LATENCY, REQUESTS, generate_latest
 from app.engine import get_engine
+from app.events import get_bus
+from app.events.log_handler import install as install_log_shipping
+from app.observability import tracing
 from app.workspace.deps import get_workspace
 
 settings = get_settings()
 setup_logging(settings.log_level)
+tracing.configure(settings)                # LangSmith (no-op unless LANGSMITH_TRACING=true + key)
+if settings.stream_logs:
+    install_log_shipping()                 # WARNING+ logs -> <prefix>.logs topic
 log = get_logger("app")
 
 
@@ -24,7 +30,9 @@ log = get_logger("app")
 async def lifespan(_: FastAPI):
     await run_in_threadpool(get_engine)  # load indexes + models once at startup
     get_workspace()                       # create operational DB + seed demo accounts
+    get_bus()                             # connect the event producer (Kafka, or the local event log)
     yield
+    get_bus().flush()                     # deliver buffered events before shutdown
 
 
 app = FastAPI(
@@ -75,6 +83,7 @@ async def metrics():
 
 
 app.include_router(v1.router)
+app.include_router(assistant.router)
 app.include_router(a2a.public)
 app.include_router(a2a.router)
 app.include_router(workspace.auth)

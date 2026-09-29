@@ -3,7 +3,7 @@
 import { FlaskConical } from "lucide-react";
 import { useEffect, useState } from "react";
 import { HBarChart } from "@/components/charts";
-import { AdminOnly, Alert, Card, DataTable, Expander, JsonView, Metric, PageHeader, Spinner } from "@/components/ui";
+import { AdminOnly, Alert, Card, DataTable, Expander, JsonView, Metric, PageHeader, Spinner, StatusBadge } from "@/components/ui";
 import { api } from "@/lib/api";
 
 type Row = Record<string, number>;
@@ -15,6 +15,12 @@ interface Eval {
   triage_unseen_queries: { category_accuracy: number; assignment_group_accuracy: number; n: number };
   model_holdout_metrics: unknown;
   generation?: Record<string, unknown>;
+  fallback?: { selector: string; training?: Record<string, number>; training_heuristic?: number;
+    ml?: { pattern_accuracy: number; n: number }; heuristic?: { pattern_accuracy: number; n: number } };
+  copilot_nlu?: { accuracy: number; n_test: number; n_train: number; intents: number; per_intent: Record<string, number>;
+    errors: { text: string; gold: string; pred: string }[] };
+  scorecard?: { passed: number; total: number; all_passed: boolean;
+    gates: { gate: string; value: number | null; target: string; passed: boolean | null }[] };
 }
 
 function EvaluationBody() {
@@ -39,6 +45,15 @@ function EvaluationBody() {
         <Metric label="Out-of-scope refused" value={`${Math.round(r.ood.ood_refusal_rate * 100)}%`} sub={`false refusals ${Math.round(r.ood.false_refusal_rate * 100)}%`} />
       </div>
 
+      {r.scorecard && (
+        <Card className="mt-6" title={`Scorecard: ${r.scorecard.passed}/${r.scorecard.total} quality gates passed`}
+          action={<StatusBadge level={r.scorecard.all_passed ? "good" : "critical"}>{r.scorecard.all_passed ? "All gates pass" : "Gate failing"}</StatusBadge>}>
+          <DataTable rows={r.scorecard.gates.map((g) => ({ gate: g.gate, value: g.value ?? "n/a", target: g.target,
+            result: g.passed === null ? "n/a" : g.passed ? "PASS" : "FAIL" }))} />
+          <p className="mt-2 text-xs text-muted">CI runs <code>python -m app.evaluation.run_eval --gate</code> and fails the build if any gate fails.</p>
+        </Card>
+      )}
+
       <h2 className="mb-3 mt-8 text-lg font-semibold text-ink">Retrieval ablation</h2>
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="nDCG@10 by configuration"><HBarChart data={configs.map(([k, v]) => ({ label: k, value: v["ndcg@10"] }))} format={(v) => v.toFixed(3)} /></Card>
@@ -60,6 +75,30 @@ function EvaluationBody() {
           <h2 className="mb-3 mt-8 text-lg font-semibold text-ink">Resolution quality</h2>
           <DataTable rows={Object.entries(r.generation).map(([metric, value]) => ({ metric: metric.replaceAll("_", " "), value: typeof value === "object" ? JSON.stringify(value) : value }))} />
         </>
+      )}
+
+      {(r.fallback || r.copilot_nlu) && (
+        <div className="mt-8 grid gap-6 lg:grid-cols-2">
+          {r.fallback && (
+            <Card title="ML fallback (no LLM available)">
+              <p className="mb-3 text-sm text-ink-2">When every LLM is down, a trained answer selector ({r.fallback.selector}) picks which documented
+                fix to serve. Share of unseen questions answered with a fix from the correct failure pattern:</p>
+              <HBarChart data={[{ label: "ML answer selector", value: r.fallback.ml?.pattern_accuracy ?? 0 },
+                { label: "Hand-written rule", value: r.fallback.heuristic?.pattern_accuracy ?? 0 }]} format={(v) => `${(v * 100).toFixed(1)}%`} />
+              {r.fallback.training && <p className="mt-3 text-xs text-muted">Exact root cause, grouped 5-fold CV on the KB:
+                {" "}{Object.entries(r.fallback.training).map(([k, v]) => `${k.replace("_", " ")} ${v}`).join(" · ")} vs rule {r.fallback.training_heuristic}</p>}
+            </Card>
+          )}
+          {r.copilot_nlu && (
+            <Card title="Copilot intent classifier">
+              <p className="mb-3 text-sm text-ink">Accuracy <b>{(r.copilot_nlu.accuracy * 100).toFixed(1)}%</b> on {r.copilot_nlu.n_test} held-out phrasings
+                ({r.copilot_nlu.intents} intents, {r.copilot_nlu.n_train} training phrasings).</p>
+              <HBarChart data={Object.entries(r.copilot_nlu.per_intent).map(([label, value]) => ({ label: label.replace("_", " "), value }))}
+                format={(v) => `${Math.round(v * 100)}%`} />
+              {r.copilot_nlu.errors.length > 0 && <div className="mt-3"><DataTable rows={r.copilot_nlu.errors} /></div>}
+            </Card>
+          )}
+        </div>
       )}
 
       <h2 className="mb-3 mt-8 text-lg font-semibold text-ink">Per-query results (Hybrid + rerank)</h2>

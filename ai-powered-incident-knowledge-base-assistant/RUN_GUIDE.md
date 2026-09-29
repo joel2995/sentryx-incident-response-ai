@@ -17,10 +17,11 @@ All commands run from the **project root** (`ai-powered-incident-knowledge-base-
 | ML models | scikit-learn in `storage/models/` | – | `python scripts/train_models.py` |
 | LLM | OpenRouter (free models) with a fallback chain | – | Key in `.env` |
 | MCP server | JSON-RPC over stdio | – | `python -m mcp_server.server` |
-| Alternative UI | Streamlit | 8501 | `streamlit run ui/Home.py` |
+| Event streaming | Kafka producer in the API + consumer groups (local event log without a broker) | 9092 | `docker compose up -d kafka` (optional) |
+| Copilot (chat) | ML intent classifier + LangGraph dialogue, inside the web app | – | Starts with the API |
 
 **Models** (all free; chosen by benchmark, see `docs/model_selection.md`):
-- **LLM chain:** `nvidia/nemotron-3-super-120b-a12b:free` → `qwen/qwen3.8-27b:free` → `google/gemma-4-31b-it:free` → `dots-studio/dots-3-note-preview:free` → `openrouter/free` → extractive answer (no LLM).
+- **LLM chain:** `nvidia/nemotron-3-super-120b-a12b:free` → `qwen/qwen3.8-27b:free` → `google/gemma-4-31b-it:free` → `dots-studio/dots-3-note-preview:free` → `openrouter/free` → **ML answer selector** (no LLM; serves the best documented fix).
 - **Validator:** `google/gemma-4-26b-a4b-it:free`.
 - **Embeddings:** `BAAI/bge-small-en-v1.5` (local).
 - **Reranker:** `cross-encoder/ms-marco-MiniLM-L-6-v2` (local).
@@ -84,7 +85,7 @@ The **admin** then reviews it in *Knowledge base → Approval queue*, can **edit
 - **Python 3.10–3.12**: check with `python --version`.
 - **Node.js 20+** (includes npm): check with `node -v`.
 - **Internet on first run**: downloads ~200 MB of models from Hugging Face and npm packages.
-- **OpenRouter API key** (optional but recommended): https://openrouter.ai/keys. Without it the app still works and answers **extractively** (composed from documented fixes, with citations).
+- **OpenRouter API key** (optional but recommended): https://openrouter.ai/keys. Without it (or when the free quota is used up) the app still works: the **ML answer selector** serves the best documented fix, with citations.
 - **Docker Desktop**: optional, only for the Docker route (section 9).
 
 ---
@@ -152,13 +153,22 @@ Validates rows, redacts PII, embeds with bge-small, and builds BM25 + ChromaDB. 
 ```bash
 python scripts/train_models.py
 ```
-Trains triage, resolution-time and SLA-risk models. Each run is logged to `storage/models/runs.jsonl` and writes `docs/model_card.md`.
+Trains triage, resolution-time and SLA-risk models, then the **ML answer selector** (the level-3 fallback; ~6 min, it runs retrieval
+for ~800 training queries). Each run is logged to `storage/models/runs.jsonl` and writes `docs/model_card.md`. The Copilot's intent
+classifier trains itself in under a second on first use.
+
+### 4.6a Warehouse analytics (optional, ~5 s)
+```bash
+python -m pipelines.analytics
+```
+Optimised SQL (fact table, covering indexes, window functions) + a scikit-learn model over the 46,606 real tickets. Expect a ×10+
+speed-up table and `reports/analytics_report.md`; the results appear on **Insights → Real-ticket analytics**.
 
 ### 4.7 Run the tests
 ```bash
 pytest
 ```
-**Expect: 75 passed.** Tests never call the real LLM; they use a fake transport.
+**Expect: all tests pass** (~100, 6-8 min). Tests never call the real LLM; they use a fake transport.
 
 ### 4.8 Frontend dependencies
 ```bash
@@ -211,12 +221,13 @@ It checks health, hybrid search, out-of-scope refusal, a grounded resolution, en
 ### 6.3 Demo walkthrough, one role at a time
 
 **As `l1.engineer` (service desk):**
-1. **Ask:** click *Records freeze* → the Resolve page shows cited steps, root-cause shares, a fix-accuracy score and triage. The answer source says which model answered, or "extractive".
+1. **Ask:** click *Records freeze* → the Resolve page shows cited steps, root-cause shares, a fix-accuracy score and triage. The answer source says which model answered, or that the ML fallback did (level 3).
 2. Type `How do I apply for annual leave?` → **refused** (out of scope), with an offer to *Propose a knowledge article*.
 3. Back on a real answer → **Create ticket with this fix** → the ticket opens at **L1**, auto-triaged, with an SLA countdown.
 4. **Escalate to L2** with a reason → the ticket moves to `l2.engineer`, with a handoff packet and root-cause hypotheses.
 5. **Propose article** page → submit an article → the toast shows the curator agent's recommendation.
 6. `Ctrl + K` → quick actions (jump to pages, type a ticket number, or ask a question).
+7. **Copilot** (button, bottom-right): ask *What's in my queue?*, *status of TCK-00001*, then *is it breached?* (it remembers the ticket), *The VPN keeps disconnecting* (cited fix + triage) or *How do I escalate a ticket?*. Ask *Is the system healthy?* → refused (admin topic).
 
 **As `l2.engineer`:** *Tickets → L2 queue* → open the ticket → **Claim** → **Escalate to L3** → the ITIL **problem record** appears.
 
@@ -227,7 +238,9 @@ It checks health, hybrid search, out-of-scope refusal, a grounded resolution, en
 2. **Knowledge base → Approval queue:** see the curator agent's review → edit → **Approve & publish** → the index updates in seconds. Ask the question again, and the new article is found.
 3. **Knowledge base → Write article:** publish directly.
 4. **Users & roles:** create a user, change an engineer's tier, disable an account.
-5. **Evaluation / Feedback / Audit log / System:** metrics, feedback loop, who-did-what, component health and re-index.
+5. **Evaluation:** the 10-gate scorecard, retrieval ablation, ML fallback vs rule, Copilot accuracy. **Feedback / Audit log** as before.
+6. **System → Test LLM chain:** live status of every model and which fallback level answered; event streaming (Kafka) with alerts; LangSmith status.
+7. **Copilot:** *Is the system healthy?*, *Any alerts?*, *Pending proposals*, *How good is the search?*
 
 ---
 
@@ -253,12 +266,21 @@ python -m mcp_server.server
 
 ---
 
-## 8. Evaluation
-The full evaluation uses the LLM offline, so it doesn't spend free-tier quota:
+## 8. Evaluation and "is the LLM working?"
+**Is the LLM working right now?**
 ```bash
-$env:LLM_MODE="offline"; python -m app.evaluation.run_eval
+python scripts/check_llm.py
 ```
-Bash: `LLM_MODE=offline python -m app.evaluation.run_eval`.
+It calls every model of the chain live (OK/FAIL, latency, error), then answers one real question and prints which **fallback level**
+answered (1-2 = OpenRouter model, 3 = ML fallback). A `Hint:` line explains the usual problems: *daily free quota used up* (429
+`free-models-per-day`, resets 00:00 UTC; a one-time $10 credit raises it to 1,000/day), *invalid key* (401) or *model removed* (404).
+The same check is the **Test LLM chain** button on Admin → System.
+
+**Full evaluation** (LLM offline, so it doesn't spend free-tier quota; `--gate` fails if any quality gate regresses):
+```bash
+$env:LLM_MODE="offline"; python -m app.evaluation.run_eval --gate
+```
+Bash: `LLM_MODE=offline python -m app.evaluation.run_eval --gate`. Expect `Scorecard: 10/10 quality gates passed`.
 
 For a small **live-LLM faithfulness check** (10 questions, LLM judge):
 ```bash
@@ -275,10 +297,10 @@ Results are written to `reports/eval_report.md` and shown on the admin **Evaluat
 |---|---|
 | `Dockerfile` | Backend image: Debian-slim + Python 3.11, CPU PyTorch, requirements; runs the ETL, builds the index and trains the models **at build time**; runs as the non-root user `appuser`; `HEALTHCHECK` on `/health` |
 | `web/Dockerfile` | Frontend image, two stages: `npm ci` + `next build` (standalone output), then a small Node 22 Alpine runtime as the non-root `node` user, with a health check |
-| `docker-compose.yml` | Starts 3 containers: **api** (port 8000), **web** (Next.js, 3100) and **ui** (Streamlit, 8501). web/ui wait until the api is healthy |
+| `docker-compose.yml` | Starts **kafka** (KRaft broker, 9092), **api** (8000, `EVENT_BUS=kafka`), **stream-consumer** (Kafka consumer group) and **web** (Next.js, 3100). The `streaming` profile adds **kafka-ui** (8080) |
 | `.dockerignore`, `web/.dockerignore` | Keep secrets (`.env`), local databases, `node_modules`, `.next` and caches out of the images |
 
-Volumes: `kb-storage` (databases, index, models) and `kb-data` (admin-approved articles) survive `docker compose down` and rebuilds. The `.env` file is passed at runtime (`env_file`), never copied into an image.
+Volumes: `kb-storage` (databases, index, models, event log), `kb-data` (admin-approved articles, analytics) and `kafka-data` (topics) survive `docker compose down` and rebuilds. The `.env` file is passed at runtime (`env_file`), never copied into an image.
 
 **Step 1 - is Docker installed?**
 ```bash
@@ -297,7 +319,7 @@ docker info
 ```bash
 docker compose config --services
 ```
-Expect `api`, `ui`, `web`.
+Expect `kafka`, `api`, `stream-consumer`, `web` (add `--profile streaming` to also list `kafka-ui`).
 
 **Step 4 - build and start** (stop your local uvicorn/npm first - they use the same ports 8000/3100). The first build takes ~10-15 min and downloads a few GB:
 ```bash
@@ -307,11 +329,12 @@ docker compose up --build -d
 ```bash
 docker compose ps
 ```
-Expect three containers, with api and web **(healthy)**.
+Expect kafka, api, stream-consumer and web running, with kafka, api and web **(healthy)**.
+Kafka UI: `docker compose --profile streaming up -d kafka-ui`, then http://localhost:8080.
 ```bash
 bash scripts/smoke_test.sh http://localhost:8000
 ```
-Expect 10 passed. Then open http://localhost:3100 and sign in as usual (API docs: http://localhost:8000/docs, Streamlit: http://localhost:8501).
+Expect 10 passed. Then open http://localhost:3100 and sign in as usual (API docs: http://localhost:8000/docs).
 ```bash
 docker compose logs -f api
 ```
@@ -321,6 +344,49 @@ docker compose exec api whoami
 Expect `appuser` (not root).
 
 **Stop:** `docker compose down` (keeps data) or `docker compose down -v` (also deletes the volumes = a clean reset).
+
+---
+
+## 9a. Kafka and LangSmith
+Full explanation: `docs/streaming_and_analytics.md` and `docs/ai_components.md`. Everything works **without** a Kafka broker
+(`EVENT_BUS=file`, the default local event log with the same semantics).
+```bash
+python -m pipelines.itsm_etl
+```
+```bash
+python -m app.streaming.replay --limit 3000
+```
+Producer: streams 3,000 real ServiceNow tickets as events (expect `events: 5835`).
+```bash
+python -m app.streaming.consumers --clock event
+```
+Consumer group: expect about `117` major-incident alerts and `1,592` SLA breaches, and every event in the warehouse sink. Run it again →
+`events: 0` (offsets committed). Alerts appear on **Admin → System → Event streaming** and in the Copilot ("any alerts?").
+```bash
+python -m pipelines.analytics
+```
+Adds the stream metrics to **Insights → Real-ticket analytics**.
+
+**With a real Kafka broker** (Docker Desktop running):
+```bash
+docker compose up -d kafka
+```
+Set `EVENT_BUS=kafka` in `.env`, restart the API (Admin → System shows *Kafka connected · localhost:9092*), then keep a consumer running:
+```bash
+python -m app.streaming.consumers --follow
+```
+Create a ticket in the web app: the consumer processes it within seconds. Browser view of topics and consumer lag:
+```bash
+docker compose --profile streaming up -d kafka-ui
+```
+(http://localhost:8080).
+
+**LangSmith:** create a free account at smith.langchain.com, set `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY=...` in `.env`, restart the
+API, ask a question and open the project `incident-kb-assistant` in LangSmith: the trace shows retrieval → triage → each LLM call (masked).
+Rate the answer 👍 and the rating appears as feedback on that trace. Evaluation experiment:
+```bash
+python -m app.evaluation.langsmith_eval
+```
 
 ---
 
@@ -337,7 +403,7 @@ Re-run `build_index.py` / `train_models.py` only if you change the dataset. Arti
 
 | Symptom | Fix |
 |---|---|
-| Answers say "LLM unavailable - extractive answer" | Key missing or invalid, or the free models are rate-limited (429). Wait a minute or set a paid `LLM_PRIMARY_MODEL`. The API log lists each attempt. |
+| Answers say "LLM unavailable - ML answer selector" | No model answered. Run `python scripts/check_llm.py` (or Admin → System → Test LLM chain): it names the cause - daily free quota used up (429 `free-models-per-day`, resets 00:00 UTC), invalid key (401) or removed model (404). The ML fallback keeps answering with cited, documented fixes meanwhile. |
 | Answers are slow (10–20 s) | Normal for free models. For demos, use `openai/gpt-4o-mini`, or rely on the cache (repeat questions are instant). |
 | "Session expired or invalid - please sign in again" | Sessions last 8 h (`JWT_TTL_MINUTES`). Sign in again. |
 | Can't sign in with the demo password | Demo passwords apply only when the account is **first created**. Reset it as admin in *Users & roles*, or delete `storage/workspace.db` to recreate all demo accounts. |

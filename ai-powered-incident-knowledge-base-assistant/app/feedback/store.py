@@ -7,6 +7,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app.events.bus import publish
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS query_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, endpoint TEXT, query TEXT, filters TEXT, top_ids TEXT,
@@ -35,6 +37,8 @@ class FeedbackStore:
         self._boost_cache: tuple[float, dict] = (0.0, {})
         with self._conn() as c:
             c.executescript(SCHEMA)
+            if "trace_id" not in {r["name"] for r in c.execute("PRAGMA table_info(query_log)")}:
+                c.execute("ALTER TABLE query_log ADD COLUMN trace_id TEXT")  # migration: LangSmith run id
             c.execute("PRAGMA journal_mode=WAL")
 
     @contextmanager
@@ -49,13 +53,18 @@ class FeedbackStore:
 
     def log_query(self, endpoint: str, query: str, filters: dict, top_ids: list[str], confidence: float, in_scope: bool,
                   model_used: str | None = None, fallback_level: int | None = None, mode: str | None = None,
-                  prompt_version: str | None = None, latency_ms: float | None = None) -> int:
+                  prompt_version: str | None = None, latency_ms: float | None = None, trace_id: str | None = None) -> int:
         with self._lock, self._conn() as c:
             cur = c.execute("INSERT INTO query_log (ts,endpoint,query,filters,top_ids,confidence,in_scope,model_used,"
-                            "fallback_level,mode,prompt_version,latency_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                            "fallback_level,mode,prompt_version,latency_ms,trace_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                             (_now(), endpoint, query, json.dumps(filters, default=str), json.dumps(top_ids), confidence,
-                             int(in_scope), model_used, fallback_level, mode, prompt_version, latency_ms))
-            return int(cur.lastrowid)
+                             int(in_scope), model_used, fallback_level, mode, prompt_version, latency_ms, trace_id))
+            qid = int(cur.lastrowid)
+        publish(f"query.{endpoint}", {"query_log_id": qid, "query": query[:500], "filters": filters, "top_ids": top_ids[:5],
+                                      "confidence": confidence, "in_scope": bool(in_scope), "model_used": model_used,
+                                      "fallback_level": fallback_level, "mode": mode, "prompt_version": prompt_version,
+                                      "latency_ms": latency_ms, "trace_id": trace_id}, key=str(qid))
+        return qid
 
     def add_feedback(self, **fb) -> int:
         with self._lock, self._conn() as c:
@@ -64,7 +73,18 @@ class FeedbackStore:
                             (_now(), fb.get("query_log_id"), fb.get("query"), fb.get("incident_id"), fb.get("rating"),
                              fb.get("fix_worked"), fb.get("correct_incident_id"), fb.get("comment")))
         self._boost_cache = (0.0, {})
-        return int(cur.lastrowid)
+        fid = int(cur.lastrowid)
+        publish("feedback.given", {"feedback_id": fid, **{k: fb.get(k) for k in (
+            "query_log_id", "incident_id", "rating", "fix_worked", "correct_incident_id")}}, key=fb.get("incident_id"))
+        return fid
+
+    def trace_id_for(self, query_log_id: int | None) -> str | None:
+        """LangSmith run id of the answer a feedback refers to (so human feedback lands on the right trace)."""
+        if not query_log_id:
+            return None
+        with self._conn() as c:
+            r = c.execute("SELECT trace_id FROM query_log WHERE id=?", (query_log_id,)).fetchone()
+        return r["trace_id"] if r else None
 
     def incident_boosts(self, ttl_s: float = 30) -> dict[str, float]:
         """Bayesian-smoothed vote per incident in [-1, 1]: 2*(up+1)/(up+down+2) - 1."""

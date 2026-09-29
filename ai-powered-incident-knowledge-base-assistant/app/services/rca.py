@@ -3,6 +3,7 @@ import pandas as pd
 
 from app.llm.openrouter_client import LLMUnavailable, OpenRouterClient, parse_json
 from app.llm.prompts import RCA_SYSTEM, RCA_USER
+from app.observability.tracing import traceable
 from app.retrieval.hybrid import HybridRetriever
 from app.schemas.models import SearchFilters, SearchOptions
 from app.services.resolution import build_context, root_cause_distribution
@@ -12,6 +13,7 @@ class RCAService:
     def __init__(self, retriever: HybridRetriever, llm: OpenRouterClient, budget_s: float = 20.0):
         self.r, self.llm, self.df, self.budget_s = retriever, llm, retriever.df, budget_s
 
+    @traceable("chain", "root_cause_analysis")
     def analyse(self, text: str, filters: SearchFilters | None = None, top_n: int = 20) -> dict:
         res = self.r.search(text, filters, top_k=top_n, options=SearchOptions(diversify=False))
         if not res.hits:

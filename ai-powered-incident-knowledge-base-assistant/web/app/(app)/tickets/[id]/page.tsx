@@ -44,7 +44,7 @@ export default function TicketDetail() {
     if (!r) return;
     setRootCause(r.likely_root_causes[0]?.root_cause ?? "");
     setSteps(r.steps.map((s) => s.action));
-    setNotes(r.summary.replace("[LLM unavailable - extractive answer] ", ""));
+    setNotes(r.summary.replace(/^\[LLM unavailable - [^\]]*\] /, ""));
   }
 
   async function act(name: string, fn: () => Promise<Ticket>, msg: string): Promise<boolean> {

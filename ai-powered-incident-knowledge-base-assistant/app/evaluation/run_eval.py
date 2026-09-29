@@ -1,7 +1,16 @@
-"""Evaluation harness: retrieval ablation, OOD refusal, triage on unseen queries, generation quality, latency.
+"""Evaluation harness - how the system is evaluated end to end.
 
-Usage:  python -m app.evaluation.run_eval [--no-generation] [--judge] [--limit N]
-Writes: reports/eval_report.md, reports/eval_results.json
+  1. Retrieval ablation     Hit@k, MRR, nDCG, P@5, latency for BM25 / dense / hybrid / +rerank / +expansion
+  2. Out-of-scope refusal   refusal and false-refusal rates + threshold sweep
+  3. Triage                 category / team accuracy on unseen hand-written queries (+ training hold-out metrics)
+  4. Resolution quality     grounded rate, citation coverage, root-cause accuracy, token-F1 vs documented steps, latency
+                            (LLM answers when a key works; `--judge` adds the LLM-as-judge verdict)
+  5. ML fallback            answer selector (ML) vs the hand-written rule on the unseen queries
+  6. Copilot NLU            intent accuracy on held-out phrasings
+  7. Scorecard              quality gates with targets; `--gate` exits non-zero if any gate fails (used in CI)
+
+Usage:  python -m app.evaluation.run_eval [--no-generation] [--judge] [--limit N] [--gate]
+Writes: reports/eval_report.md, reports/eval_results.json (shown on Admin -> Evaluation)
 """
 import argparse
 import json
@@ -152,11 +161,67 @@ def run(no_generation: bool = False, judge: bool = False, limit: int | None = No
             "llm_judge_pass_rate": round(g["llm_verdict_pass"].dropna().mean(), 3) if g["llm_verdict_pass"].notna().any() else None,
             "latency_p50_ms": pct(lats, 50), "latency_p95_ms": pct(lats, 95)}
 
+    # ---------------- 5. ML fallback: learned answer selector vs the hand-written rule (unseen queries)
+    from app.services.answer_selector import AnswerSelector
+    rule = AnswerSelector()
+    fb = {"ml": [], "heuristic": []}
+    rc_pattern = df.drop_duplicates("root_cause_id").set_index("root_cause_id")["pattern_id"].to_dict()
+    for q in ins.itertuples():
+        rr = eng.retriever.search(q.query, SearchFilters(), top_k=10)
+        if not rr.hits:
+            continue
+        for name, sel in (("ml", eng.selector), ("heuristic", rule)):
+            top = sel.rank(df, rr.hits, eng.rc_stats).iloc[0]
+            fb[name].append({"pattern_ok": rc_pattern.get(top["root_cause_id"]) == q.expected_pattern_id, "p": float(top["score"])})
+    results["fallback"] = {"selector": "ml" if eng.selector.is_ml else "heuristic (no trained model)",
+                           "training": eng.selector.meta.get("cv_selection_accuracy"),
+                           "training_heuristic": eng.selector.meta.get("heuristic_selection_accuracy"),
+                           **{k: {"pattern_accuracy": round(float(np.mean([r["pattern_ok"] for r in v])), 3), "n": len(v)}
+                              for k, v in fb.items() if v}}
+
+    # ---------------- 6. Copilot intent classifier (held-out phrasings)
+    from app.assistant.intents import IntentClassifier
+    from app.assistant.intents import evaluate as eval_intents
+    results["copilot_nlu"] = eval_intents(IntentClassifier(s.models_dir))
+
+    # ---------------- 7. scorecard (quality gates)
+    results["scorecard"] = scorecard(results)
+
     out_dir = ROOT_DIR / "reports"
     out_dir.mkdir(exist_ok=True)
     (out_dir / "eval_results.json").write_text(json.dumps(results, indent=2, default=str))
     (out_dir / "eval_report.md").write_text(render_md(results), encoding="utf-8")
     return results
+
+
+GATES = [  # (name, path into results, comparator, target)
+    ("Retrieval Hit@1", ("retrieval_ablation", "Hybrid + rerank + expansion", "hit@1"), ">=", 0.90),
+    ("Retrieval Hit@5", ("retrieval_ablation", "Hybrid + rerank + expansion", "hit@5"), ">=", 0.95),
+    ("Retrieval p95 latency (ms)", ("retrieval_ablation", "Hybrid + rerank + expansion", "latency_p95_ms"), "<=", 1500),
+    ("Out-of-scope refusal rate", ("ood", "ood_refusal_rate"), ">=", 0.95),
+    ("False refusal rate", ("ood", "false_refusal_rate"), "<=", 0.05),
+    ("Triage category accuracy (unseen)", ("triage_unseen_queries", "category_accuracy"), ">=", 0.80),
+    ("Grounded answers", ("generation", "grounded_rate"), ">=", 0.95),
+    ("Citation coverage", ("generation", "citation_coverage"), ">=", 0.90),
+    ("ML fallback correct pattern", ("fallback", "ml", "pattern_accuracy"), ">=", 0.90),
+    ("Copilot intent accuracy", ("copilot_nlu", "accuracy"), ">=", 0.90),
+]
+
+
+def scorecard(r: dict) -> dict:
+    rows = []
+    for name, path, op, target in GATES:
+        v = r
+        for k in path:
+            v = v.get(k) if isinstance(v, dict) else None
+        if v is None:
+            rows.append({"gate": name, "value": None, "target": f"{op} {target}", "passed": None})
+            continue
+        ok = v >= target if op == ">=" else v <= target
+        rows.append({"gate": name, "value": v, "target": f"{op} {target}", "passed": bool(ok)})
+    scored = [x for x in rows if x["passed"] is not None]
+    return {"gates": rows, "passed": sum(x["passed"] for x in scored), "total": len(scored),
+            "all_passed": all(x["passed"] for x in scored)}
 
 
 def render_md(r: dict) -> str:
@@ -191,6 +256,24 @@ def render_md(r: dict) -> str:
         L += ["\n## 4. Resolution quality\n", f"Answer mode: {g['mode_counts']}\n", "| Metric | Value |", "|---|---|"]
         L += [f"| {k.replace('_', ' ')} | {v} |" for k, v in g.items() if k != "mode_counts"]
         L.append("\n*grounded* = every step cites a retrieved incident (rules) and, with `--judge`, the LLM validator passes it.")
+    if "fallback" in r:
+        f = r["fallback"]
+        L += ["\n## 5. ML fallback (level 3 - no LLM available)\n",
+              f"Selector in use: **{f['selector']}**. On the unseen hand-written queries the served fix belongs to the correct failure "
+              f"pattern **{f.get('ml', {}).get('pattern_accuracy')}** of the time with the ML selector vs "
+              f"**{f.get('heuristic', {}).get('pattern_accuracy')}** with the hand-written rule.",
+              f"Training (exact root cause, grouped 5-fold CV): {f.get('training')} vs rule {f.get('training_heuristic')}."]
+    if "copilot_nlu" in r:
+        c = r["copilot_nlu"]
+        L += ["\n## 6. Copilot intent classifier\n",
+              f"Accuracy **{c['accuracy']}** on {c['n_test']} held-out phrasings ({c['intents']} intents, {c['n_train']} training phrasings)."]
+        if c["errors"]:
+            L += ["", "| Text | Expected | Predicted |", "|---|---|---|"] + [f"| {e['text']} | {e['gold']} | {e['pred']} |" for e in c["errors"]]
+    if "scorecard" in r:
+        sc = r["scorecard"]
+        L += [f"\n## 7. Scorecard - {sc['passed']}/{sc['total']} quality gates passed\n", "| Gate | Value | Target | Result |", "|---|---|---|---|"]
+        L += [f"| {g['gate']} | {g['value']} | {g['target']} | {'PASS' if g['passed'] else ('n/a' if g['passed'] is None else 'FAIL')} |"
+              for g in sc["gates"]]
     return "\n".join(L) + "\n"
 
 
@@ -199,8 +282,15 @@ if __name__ == "__main__":
     ap.add_argument("--no-generation", action="store_true")
     ap.add_argument("--judge", action="store_true", help="use the LLM validator as judge (needs API key)")
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--gate", action="store_true", help="exit 1 if any quality gate fails (CI)")
     a = ap.parse_args()
     res = run(a.no_generation, a.judge, a.limit)
     print(json.dumps({k: res[k] for k in ("retrieval_ablation", "ood", "triage_unseen_queries")}, indent=2))
     if "generation" in res:
         print(json.dumps(res["generation"], indent=2))
+    sc = res["scorecard"]
+    print(f"\nScorecard: {sc['passed']}/{sc['total']} quality gates passed")
+    for g in sc["gates"]:
+        print(f"  {'PASS' if g['passed'] else ('n/a ' if g['passed'] is None else 'FAIL')}  {g['gate']}: {g['value']} (target {g['target']})")
+    if a.gate and not sc["all_passed"]:
+        raise SystemExit(1)

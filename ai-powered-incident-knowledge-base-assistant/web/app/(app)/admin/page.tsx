@@ -40,7 +40,7 @@ function OverviewBody() {
         <Metric label="Knowledge base" value={o.kb.incidents.toLocaleString()} sub={`${o.kb.learned} learned · ${o.kb.patterns} patterns`} />
         <Metric label="Questions answered" value={o.usage.queries} sub={`in-scope ${pct(o.usage.in_scope_rate)} · avg conf ${o.usage.avg_confidence.toFixed(2)}`} />
         <Metric label="Fix success rate" value={pct(o.quality.fix_success_rate)} sub={`${o.quality.outcomes} reported outcomes`} />
-        <Metric label="LLM fallback rate" value={pct(o.quality.llm_fallback_rate)} sub={o.llm.enabled ? o.llm.primary_model : "LLM offline (extractive)"} />
+        <Metric label="LLM fallback rate" value={pct(o.quality.llm_fallback_rate)} sub={o.llm.enabled ? o.llm.primary_model : "LLM offline (ML fallback)"} />
         <Metric label="Open tickets" value={o.tickets.open} sub={`${o.tickets.sla_breached_open} past SLA`} />
         <Metric label="Resolved tickets" value={o.tickets.resolved} sub={`${o.tickets.resolved_with_kb_fix} fixed by the KB answer`} />
         <Metric label="Mean time to resolve" value={o.tickets.mttr_hours != null ? `${o.tickets.mttr_hours.toFixed(1)} h` : "–"} />

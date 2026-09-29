@@ -9,6 +9,7 @@ import pandas as pd
 from app.core.config import Settings
 from app.core.metrics import STAGE_LATENCY
 from app.core.security import detect_prompt_injection
+from app.observability.tracing import traceable
 from app.retrieval.bm25 import BM25Index
 from app.retrieval.embeddings import Embedder
 from app.retrieval.expansion import expand_query
@@ -53,6 +54,10 @@ class HybridRetriever:
         self.data_clock = (hist if len(hist) else df)["opened_at"].max()
         self.all_rows = np.arange(len(df))
 
+    @traceable("retriever", "hybrid_retrieval", process_outputs=lambda r: {
+        "confidence": r.confidence, "in_scope": r.in_scope, "applied_filters": r.applied_filters, "latency_ms": r.latency_ms,
+        "warnings": r.warnings, "hits": [{"row": h.row, "bm25_rank": h.bm25_rank, "dense_rank": h.dense_rank,
+                                          "rerank": h.rerank, "final": h.final} for h in r.hits]})
     def search(self, query: str, filters: SearchFilters | None = None, top_k: int = 5,
                options: SearchOptions | None = None) -> RetrievalResult:
         opt = options or SearchOptions()

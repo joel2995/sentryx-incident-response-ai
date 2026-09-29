@@ -53,6 +53,11 @@ def _tab_pre() -> ColumnTransformer:
     return ColumnTransformer([("cat", OneHotEncoder(handle_unknown="ignore"), TAB_FEATURES)], remainder="passthrough")
 
 
+def _strata(y: pd.Series):
+    """Stratify only when every class has >= 2 examples (a single learned article can introduce a new class)."""
+    return y if y.value_counts().min() >= 2 else None
+
+
 def train_all(df: pd.DataFrame, out_dir: Path, seed: int = 42) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     metrics: dict = {}
@@ -61,7 +66,7 @@ def train_all(df: pd.DataFrame, out_dir: Path, seed: int = 42) -> dict:
     # ---------------- triage classifiers (stratified hold-out for metrics, then refit on all data)
     for target in ("category", "assignment_group", "impact", "urgency"):
         y = df[target].astype(str)
-        xtr, xte, ytr, yte = train_test_split(text, y, test_size=0.2, random_state=seed, stratify=y)
+        xtr, xte, ytr, yte = train_test_split(text, y, test_size=0.2, random_state=seed, stratify=_strata(y))
         m = _text_clf().fit(xtr, ytr)
         pred = m.predict(xte)
         metrics[target] = {"accuracy": round(accuracy_score(yte, pred), 3),
@@ -69,7 +74,7 @@ def train_all(df: pd.DataFrame, out_dir: Path, seed: int = 42) -> dict:
         joblib.dump(_text_clf().fit(text, y), out_dir / f"triage_{target}.joblib")
 
     # priority via ITIL matrix from predicted impact/urgency (hold-out evaluation)
-    idx_tr, idx_te = train_test_split(np.arange(len(df)), test_size=0.2, random_state=seed, stratify=df["priority"])
+    idx_tr, idx_te = train_test_split(np.arange(len(df)), test_size=0.2, random_state=seed, stratify=_strata(df["priority"]))
     mi = _text_clf().fit(text.iloc[idx_tr], df["impact"].iloc[idx_tr].astype(str))
     mu = _text_clf().fit(text.iloc[idx_tr], df["urgency"].iloc[idx_tr].astype(str))
     pi, pu = mi.predict(text.iloc[idx_te]).astype(int), mu.predict(text.iloc[idx_te]).astype(int)

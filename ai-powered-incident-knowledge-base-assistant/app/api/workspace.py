@@ -10,6 +10,8 @@ from app.core.guardrails import STATS as GUARDRAIL_STATS
 from app.core.guardrails import mask_sensitive
 from app.core.security import rate_limiter
 from app.engine import get_engine
+from app.events import get_bus
+from app.observability import tracing
 from app.workspace import service
 from app.workspace.auth import ROLES, jwt_encode
 from app.workspace.deps import Principal, get_principal, get_workspace, jwt_secret, login_throttle, require_admin
@@ -335,6 +337,26 @@ async def reindex_status():
     return service.reindex_job.status()
 
 
+@admin.post("/llm/check", summary="Live test of every model in the LLM fallback chain + one end-to-end answer")
+async def llm_check(p: Principal = Depends(require_admin)):
+    e = get_engine()
+    chain = await run_in_threadpool(e.llm.check_chain)
+    r = await run_in_threadpool(e.resolve, "Users report the application freezes when they update records", None, 5, None, None,
+                                False, False, None, True)
+    chain["end_to_end"] = {"question": r.query, "mode": r.llm_meta.mode, "model_used": r.llm_meta.model_used,
+                           "fallback_level": r.llm_meta.fallback_level, "latency_ms": r.latency_ms.get("total"),
+                           "grounded": r.validation.grounded if r.validation else None,
+                           "summary": (r.resolution.summary if r.resolution else "")[:300],
+                           "attempts": r.llm_meta.attempts[:6]}
+    get_workspace().audit(p.username, p.role, "llm_checked", "", {"working": chain["working"]})
+    return chain
+
+
+@admin.get("/streaming", summary="Event streaming (Kafka / event log), consumer lag, recent alerts")
+async def streaming():
+    return await run_in_threadpool(service.streaming_overview)
+
+
 @admin.get("/system", summary="Component health and non-secret configuration")
 async def system():
     s = get_settings()
@@ -353,4 +375,5 @@ async def system():
                                       "output: masking, risky steps tagged REVIEW REQUIRED + forced escalation",
                                       "grounding: citation check, calibrated out-of-scope refusal, optional LLM judge",
                                       "access: JWT roles, rate limit, login throttle, audit log"],
-                           "counters": GUARDRAIL_STATS.snapshot(), "max_query_chars": s.max_query_chars}}
+                           "counters": GUARDRAIL_STATS.snapshot(), "max_query_chars": s.max_query_chars},
+            "observability": {"langsmith": tracing.status(), "event_bus": get_bus().status()}}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end smoke test against a running API: health, search, resolve, sign-in, roles, tickets, MCP.
+# End-to-end smoke test against a running API: health, search, resolve, sign-in, roles, tickets, Copilot, MCP.
 # Usage: bash scripts/smoke_test.sh [API_URL]      (reads SERVICE_API_KEY and demo passwords from .env if present)
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -36,6 +36,10 @@ code=$(curl -s -o /dev/null -w "%{http_code}" "$API/api/v1/admin/overview" -H "A
 tn=$(curl -fs -X POST "$API/api/v1/tickets" -H "Authorization: Bearer $tok" -H "Content-Type: application/json" \
   -d '{"title":"Smoke test: VPN denied from home","description":"Remote users are denied by the VPN although credentials are correct."}' | json "d['number'] + ' ' + d['support_tier']")
 [ -n "$tn" ]; check "ticket created + auto-triaged ($tn)" $?
+
+intent=$(curl -fs -X POST "$API/api/v1/assistant/chat" -H "Authorization: Bearer $tok" -H "Content-Type: application/json" \
+  -d '{"message":"what is in my queue","thread_id":"smoke"}' | json "d['intent']")
+[ "$intent" = "my_work" ]; check "Copilot understands the engineer (intent: $intent)" $?
 
 atok=$(curl -fs -X POST "$API/auth/login" -H "Content-Type: application/json" -d "{\"username\":\"admin\",\"password\":\"$ADM_PW\"}" | json "d['access_token']")
 curl -fs "$API/api/v1/admin/overview" -H "Authorization: Bearer $atok" >/dev/null; check "admin overview" $?

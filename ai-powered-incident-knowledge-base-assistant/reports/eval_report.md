@@ -1,6 +1,6 @@
 # Evaluation Report
 
-Generated 2026-09-28T22:41:02 · embeddings `BAAI/bge-small-en-v1.5` · reranker `cross-encoder/ms-marco-MiniLM-L-6-v2` · LLM mode `offline`
+Generated 2026-09-29T22:05:31 · embeddings `BAAI/bge-small-en-v1.5` · reranker `cross-encoder/ms-marco-MiniLM-L-6-v2` · LLM mode `offline`
 
 Queries: 58 in-scope (hand-written paraphrases + keyword queries, **not** generated from KB templates) and 6 out-of-scope / prompt-injection queries.
 
@@ -8,11 +8,11 @@ Queries: 58 in-scope (hand-written paraphrases + keyword queries, **not** genera
 
 | Config | Hit@1 | Hit@3 | Hit@5 | MRR@10 | nDCG@10 | P@5 | Category@1 | p50 ms | p95 ms |
 |---|---|---|---|---|---|---|---|---|---|
-| BM25 only | 0.897 | 0.931 | 0.948 | 0.917 | 0.866 | 0.893 | 0.897 | 3.0 | 5.1 |
-| Dense only | 0.845 | 0.914 | 0.931 | 0.880 | 0.816 | 0.824 | 0.879 | 30.4 | 35.2 |
-| Hybrid (RRF) | 0.897 | 0.914 | 0.931 | 0.914 | 0.873 | 0.890 | 0.914 | 30.6 | 36.9 |
-| Hybrid + rerank | 0.948 | 0.966 | 0.983 | 0.959 | 0.920 | 0.941 | 0.966 | 426.0 | 508.0 |
-| Hybrid + rerank + expansion | 0.966 | 1.000 | 1.000 | 0.980 | 0.944 | 0.972 | 0.983 | 419.4 | 484.2 |
+| BM25 only | 0.897 | 0.931 | 0.948 | 0.914 | 0.862 | 0.886 | 0.897 | 2.3 | 4.0 |
+| Dense only | 0.845 | 0.914 | 0.931 | 0.880 | 0.814 | 0.821 | 0.879 | 22.9 | 29.7 |
+| Hybrid (RRF) | 0.897 | 0.914 | 0.931 | 0.914 | 0.869 | 0.886 | 0.914 | 25.3 | 31.6 |
+| Hybrid + rerank | 0.948 | 0.966 | 0.983 | 0.960 | 0.920 | 0.941 | 0.966 | 369.5 | 426.2 |
+| Hybrid + rerank + expansion | 0.966 | 1.000 | 1.000 | 0.980 | 0.944 | 0.972 | 0.983 | 370.3 | 421.7 |
 
 **By query type (Hybrid + rerank + expansion):** brief_sample: Hit@1 1.0, MRR 1.0, keyword: Hit@1 1.0, MRR 1.0, paraphrase: Hit@1 0.957, MRR 0.975
 
@@ -50,40 +50,40 @@ Hold-out metrics from training (`storage/models/metrics.json`):
   "category": {
     "accuracy": 1.0,
     "macro_f1": 1.0,
-    "n_test": 200
+    "n_test": 201
   },
   "assignment_group": {
-    "accuracy": 1.0,
-    "macro_f1": 1.0,
-    "n_test": 200
+    "accuracy": 0.995,
+    "macro_f1": 0.997,
+    "n_test": 201
   },
   "impact": {
-    "accuracy": 0.415,
-    "macro_f1": 0.379,
-    "n_test": 200
+    "accuracy": 0.428,
+    "macro_f1": 0.389,
+    "n_test": 201
   },
   "urgency": {
-    "accuracy": 0.48,
-    "macro_f1": 0.438,
-    "n_test": 200
+    "accuracy": 0.483,
+    "macro_f1": 0.446,
+    "n_test": 201
   },
   "priority": {
-    "accuracy": 0.47,
-    "macro_f1": 0.353,
-    "p1_p2_recall": 0.583,
+    "accuracy": 0.478,
+    "macro_f1": 0.34,
+    "p1_p2_recall": 0.649,
     "note": "impact/urgency are only partly inferable from text; P1/P2 recall matters most"
   },
   "resolution_time": {
-    "mae_p50_hrs": 22.26,
-    "mae_baseline_global_median_hrs": 25.14,
-    "p90_coverage": 0.855,
-    "n_test": 200,
+    "mae_p50_hrs": 22.36,
+    "mae_baseline_global_median_hrs": 25.09,
+    "p90_coverage": 0.856,
+    "n_test": 201,
     "split": "time-based (last 20% by opened_at)"
   },
   "sla_breach": {
-    "roc_auc": 0.713,
-    "brier": 0.197,
-    "base_rate": 0.305
+    "roc_auc": 0.702,
+    "brier": 0.199,
+    "base_rate": 0.304
   }
 }
 ```
@@ -100,11 +100,39 @@ Answer mode: {'extractive': 58}
 | citation coverage | 1.0 |
 | invalid citation rate | 0.0 |
 | safety flag rate | 0.0 |
-| step token f1 vs ground truth | 0.694 |
+| step token f1 vs ground truth | 0.697 |
 | root cause top1 accuracy | 0.966 |
-| mean fix accuracy | 0.751 |
+| mean fix accuracy | 0.761 |
 | llm judge pass rate | None |
-| latency p50 ms | 429.5 |
-| latency p95 ms | 482.5 |
+| latency p50 ms | 376.1 |
+| latency p95 ms | 431.5 |
 
 *grounded* = every step cites a retrieved incident (rules) and, with `--judge`, the LLM validator passes it.
+
+## 5. ML fallback (level 3 - no LLM available)
+
+Selector in use: **ml**. On the unseen hand-written queries the served fix belongs to the correct failure pattern **0.983** of the time with the ML selector vs **0.897** with the hand-written rule.
+Training (exact root cause, grouped 5-fold CV): {'logistic_regression': 0.6758, 'gradient_boosting': 0.7272} vs rule 0.582.
+
+## 6. Copilot intent classifier
+
+Accuracy **0.967** on 30 held-out phrasings (12 intents, 189 training phrasings).
+
+| Text | Expected | Predicted |
+|---|---|---|
+| what am I working on | my_work | ticket_status |
+
+## 7. Scorecard - 10/10 quality gates passed
+
+| Gate | Value | Target | Result |
+|---|---|---|---|
+| Retrieval Hit@1 | 0.966 | >= 0.9 | PASS |
+| Retrieval Hit@5 | 1.0 | >= 0.95 | PASS |
+| Retrieval p95 latency (ms) | 421.7 | <= 1500 | PASS |
+| Out-of-scope refusal rate | 1.0 | >= 0.95 | PASS |
+| False refusal rate | 0.0 | <= 0.05 | PASS |
+| Triage category accuracy (unseen) | 0.914 | >= 0.8 | PASS |
+| Grounded answers | 1.0 | >= 0.95 | PASS |
+| Citation coverage | 1.0 | >= 0.9 | PASS |
+| ML fallback correct pattern | 0.983 | >= 0.9 | PASS |
+| Copilot intent accuracy | 0.967 | >= 0.9 | PASS |

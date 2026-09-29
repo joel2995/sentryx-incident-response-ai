@@ -172,12 +172,16 @@ table([["Username", "Who", "Password"],
 P("The default passwords are written in the file <font name='Courier'>.env.example</font>. To switch user, click the "
   "<b>sign-out arrow</b> at the bottom-left of the screen and sign in again.", "small")
 callout("<b>Patience with AI answers:</b> the free AI models take <b>10\u201340 seconds</b> to write an answer. Searching is instant; "
-        "only the written answer takes time. If the AI is busy, the app still answers instantly using the documented fixes "
-        "(marked <i>\u201cExtractive\u201d</i>) \u2013 that is expected, not an error.", "warn")
+        "only the written answer takes time. If no AI model is available (busy, or the free daily quota is used up), a trained "
+        "<b>ML model</b> picks the best documented fix instantly (marked <i>\u201cML fallback \u00b7 level 3\u201d</i>) \u2013 that is expected, "
+        "not an error. Admins can check the AI live with <b>System \u2192 Test LLM chain</b>.", "warn")
 
 # ================================================================ 3. WORDS
 P("3. Words you will see on screen", "h1")
 table([["Word", "What it means"],
+       ["Kafka / events", "Every action (ticket created, article approved, question answered) is announced as an event; helper programs listen and raise alerts."],
+       ["Copilot", "The chat assistant (button at the bottom-right). Ask it about a problem, a ticket, your queue or how to use a page."],
+       ["ML fallback", "When no AI model can answer, a trained machine-learning model picks the best documented past fix (level 3)."],
        ["Guardrails", "Safety checks around the AI: they refuse trick questions, hide passwords and personal data, and flag risky fix steps as REVIEW REQUIRED."],
        ["Incident / ticket", "A reported IT problem (e.g. \u201cthe website is down\u201d). A ticket number looks like TCK-00012."],
        ["INC-5774", "The ID of a <b>past</b> incident in the knowledge base. Blue chips with these IDs = the evidence behind a fix step."],
@@ -193,7 +197,7 @@ table([["Word", "What it means"],
        ["Handoff packet", "Everything the next level needs when a ticket is escalated: summary, steps tried, evidence, likely causes."],
        ["Problem record", "At L3: a note to permanently fix the underlying cause so it stops happening."],
        ["Agents", "Small AI helpers that each do one job (triage, answer, check, find root cause \u2026) and talk to each other."],
-       ["Extractive answer", "An answer built directly from the documented past fixes, without the AI writer."]],
+       ["Fallback level", "Which part answered: 1-2 = an AI model on OpenRouter, 3 = the ML fallback, 0 = a remembered (cached) answer."]],
       [38 * mm, 132 * mm])
 story.append(PageBreak())
 
@@ -237,7 +241,7 @@ table([["Part of the screen", "What it tells you"],
        ["Fix accuracy", "0\u20131 chance that the fix works. Click \u201cFix-accuracy components\u201d to see why."],
        ["Answer confidence", "How close the best past incident is to your problem."],
        ["Green badges \u201cGrounded\u201d, \u201cCitations 100%\u201d", "The answer was checked: every step has evidence and nothing is unsafe."],
-       ["Answer source", "Which AI model wrote it (or \u201cExtractive\u201d = built from documented fixes without AI)."],
+       ["Answer source", "Which AI model wrote it (or \u201cML fallback \u00b7 level 3\u201d = the documented fix chosen by the ML model)."],
        ["Triage box", "Category, priority, team, level, SLA time, risk of missing it, estimated time to fix."],
        ["Similar historical incidents", "The past tickets found. Open one to see its fix and <b>\u201cWhy it matched\u201d</b> (the matching words and scores)."]],
       [52 * mm, 118 * mm])
@@ -404,8 +408,33 @@ page_section(
      "Scroll to <b>Emerging / major-incident detection</b> and move the three sliders (window, cluster size, similarity)."],
     expect=["Top tiles: 1,000+ incidents, 50 failure patterns, ~100 root causes, overall SLA met %.",
             "\u201cSLA met by priority\u201d: P1 and P2 are the lowest (critical tickets miss deadlines most).",
-            "Sliders change the list of clusters; big spikes get a red <b>Possible major incident</b> badge."],
-    check="all charts load and the sliders change the clusters.")
+            "Sliders change the list of clusters; big spikes get a red <b>Possible major incident</b> badge.",
+            "Scroll to the bottom: <b>Real-ticket analytics (SQL warehouse)</b> - tiles (46,606 real tickets, query speed-up about \u00d713, "
+            "long-running-ticket model, SQL vs pandas check), a monthly volume line, <i>median resolution hours by number of reassignments</i> "
+            "(more hand-offs = longer fixes), SLA by priority and hot-spot systems. (If you see \u201cNo warehouse analytics yet\u201d, run "
+            "<font name='Courier'>python -m pipelines.analytics</font> once.)"],
+    check="all charts load, the sliders change the clusters, and the warehouse section shows real-ticket analytics.")
+
+page_section(
+    "A15. Copilot \u2013 the chat assistant",
+    "A chat window on every page (the <b>Copilot</b> button, bottom-right). It understands what you ask (a small machine-learning model "
+    "recognises the kind of question) and answers from the live system: fixes for a problem, ticket status, your queue, SLA risks, your "
+    "article proposals and how to use any page. It remembers the ticket you were talking about.",
+    "Engineers get answers without clicking through pages; it never invents ticket facts because it reads them from the system.",
+    ["Click <b>Copilot</b>. Try the suggestion chips, or type the sentences below one by one.",
+     "Watch the small grey label under each answer: it shows what the Copilot understood (e.g. <i>ticket status \u00b7 94%</i>)."],
+    type_this=["The VPN keeps disconnecting for remote users",
+               "status of TCK-00001", "is it breached?", "who owns it",
+               "What's in my queue?", "Any tickets about to breach SLA?", "How do I escalate a ticket?",
+               "Is the system healthy?", "banana smoothie recipe"],
+    expect=["VPN: the most likely root cause, 3\u20134 numbered steps with INC numbers, triage, and buttons <b>Full AI answer on Resolve</b> / <b>Create ticket</b>.",
+            "Ticket questions: status, level, owner, SLA time left and latest activity. <b>is it breached?</b> and <b>who owns it</b> still talk about "
+            "TCK-00001 \u2013 it remembers.",
+            "Queue / SLA: your tickets sorted by deadline; tickets breached or close to their deadline.",
+            "How-to: a short explanation with an <b>Open the page</b> button.",
+            "<b>Is the system healthy?</b> as an engineer: \u201cThat topic is for knowledge-base admins\u201d (as admin it answers).",
+            "Nonsense: a friendly \u201cI'm not sure what you need\u201d with suggestions."],
+    check="every answer matches the kind of question, and follow-ups remember the ticket.")
 
 P("A14. Handy extras", "h2")
 table([["Try", "You should see"],
@@ -463,8 +492,11 @@ page_section(
     "and whether off-topic questions are refused.",
     "Proves the system works, with numbers (required by the project).",
     ["Click <b>Evaluation</b>.", "Look at the tiles, the two bar charts and the tables."],
-    expect=["Best setup (\u201cHybrid + rerank + expansion\u201d): <b>Hit@1 0.966, Hit@5 1.000, nDCG 0.944</b>.",
+    expect=["Top card <b>Scorecard: 10/10 quality gates passed</b> (green \u201cAll gates pass\u201d).",
+            "Best setup (\u201cHybrid + rerank + expansion\u201d): <b>Hit@1 0.966, Hit@5 1.000, nDCG 0.944</b>.",
             "Off-topic questions refused <b>100%</b>, real questions wrongly refused <b>0%</b>.",
+            "<b>ML fallback</b> bars: the ML model picks the right kind of fix <b>98.3%</b> of the time vs 89.7% for the old rule.",
+            "<b>Copilot intent classifier</b>: about <b>97%</b> of test questions understood correctly.",
             "Charts compare keyword-only, meaning-only, combined, and combined + re-ranking."],
     check="the numbers above are shown.")
 
@@ -502,10 +534,17 @@ page_section(
     "B7. System \u2013 is everything healthy?",
     "The engine room: status of each component, the search index, the settings (never the secret keys) and the model scores.",
     "Quick health check before a demo.",
-    ["Click <b>System</b>. Then click <b>Re-index</b>."],
-    expect=["All components show a green <b>OK</b>: embedding model, vector store, reranker, ML models, AI gateway (with its list of backup models).",
+    ["Click <b>System</b>. Click <b>Test LLM chain</b> and wait up to 40 seconds. Then click <b>Re-index</b>."],
+    expect=["<b>Is the LLM working?</b> card: a badge like \u201c3/5 models answering\u201d, a row per AI model (OK or FAIL with the reason), and "
+            "\u201cEnd-to-end answer: level \u2026\u201d. Level 1\u20132 = an AI model answered; level 3 = the ML fallback answered. If every model "
+            "fails, an orange note explains why (for example the free daily quota is used up).",
+            "All components show a green <b>OK</b>: embedding model, vector store, reranker, ML models, AI gateway (with its list of backup models).",
             "Settings show <i>openrouter_key_configured: true</i> \u2013 the key itself is never shown.",
             "<b>Guardrails</b> card: six safety layers marked <b>on</b>, and counters of what they caught (e.g. blocked prompt injection, masked password) from your tests in A4.",
+            "<b>Event streaming (Kafka)</b> card: every action in the app is published as an event. It shows the topics with event counts, the "
+            "consumer groups (lag 0 = all processed), and the <b>alerts</b> the consumers raised - <i>SLA at risk</i>, <i>SLA breached</i> and "
+            "<i>major incident</i> (many similar tickets at once). After creating a ticket in Part A, the <i>tickets</i> topic count goes up.",
+            "<b>LangSmith tracing</b> card: <i>off</i> unless a LangSmith key is configured; when on, every answer can be inspected step by step in LangSmith.",
             "Re-index: status goes from running to done in a few seconds."],
     check="all components are OK.")
 story.append(PageBreak())
@@ -522,13 +561,15 @@ table([["#", "User", "Action", "What it proves"],
        ["7", "admin", "Reject the duplicate, approve the new one, search it", "Human approval; new knowledge live in seconds"],
        ["8", "admin", "Overview \u2192 Evaluation \u2192 Audit log", "Measured quality, accountability"],
        ["9", "any", "Escalate (L1 \u2192 L3) page \u2192 LangGraph tab", "AI agents working together (LangGraph + A2A)"],
-       ["10", "any", "Insights", "Trends and major-incident detection"]],
+       ["10", "any", "Copilot: <i>status of TCK-00001</i> \u2192 <i>is it breached?</i>", "Chat assistant with memory, role-aware"],
+       ["11", "admin", "System \u2192 <b>Test LLM chain</b>", "Proves whether the AI answers; ML fallback otherwise"]],
       [8 * mm, 24 * mm, 70 * mm, 68 * mm])
 
 # ================================================================ TROUBLESHOOTING
 P("If something looks wrong", "h1")
 table([["What you see", "What to do"],
-       ["\u201cLLM unavailable \u2013 extractive answer\u201d", "Normal when the free AI models are busy. The answer is still correct and cited. Try again in a minute."],
+       ["\u201cLLM unavailable \u2013 ML answer selector\u201d", "No AI model answered (busy, or the free daily quota is used up). The ML fallback's answer is still "
+        "correct and cited. Admins: System \u2192 Test LLM chain shows the reason."],
        ["Answers take 10\u201340 seconds", "Normal for free AI models. Asking the same question again is instant (it is remembered)."],
        ["Sign-in page keeps coming back", "Your session expired (after 8 hours). Sign in again."],
        ["\u201cCannot reach the API\u201d", "Window 1 (the backend) is not running. Start it and wait for \u201cApplication startup complete\u201d."],
@@ -553,14 +594,15 @@ rows = [["", "Feature", "Tested in"]] + [[BOX, a, b] for a, b in [
     ("Resolve a ticket and propose it as knowledge", "A10"),
     ("AI agents workflow, LangGraph tab (ran / skipped steps)", "A11"),
     ("Propose article; curator approves new, flags duplicate", "A12"),
-    ("Insights charts and major-incident detection", "A13"),
+    ("Insights charts, major-incident detection, SQL warehouse analytics", "A13"),
+    ("Copilot: fixes, ticket status with memory, queue, SLA, how-to, role limits", "A15"),
     ("Admin overview", "B1"),
     ("Approve / reject / write articles; new article found in seconds", "B2"),
-    ("Evaluation numbers", "B3"),
+    ("Evaluation scorecard 10/10, ML fallback and Copilot accuracy", "B3"),
     ("Feedback dashboard", "B4"),
     ("Users: create, change level, disable", "B5"),
     ("Audit log", "B6"),
-    ("System health, guardrail counters and re-index", "B7"),
+    ("System: Test LLM chain, health, guardrails, Kafka events + alerts, LangSmith, re-index", "B7"),
 ]]
 table(rows, [10 * mm, 130 * mm, 30 * mm])
 

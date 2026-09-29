@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-09-28T22:41:02",
+  "generated_at": "2026-09-29T22:05:31",
   "n_in_scope": 58,
   "n_out_of_scope": 6,
   "embedding_model": "BAAI/bge-small-en-v1.5",
@@ -10,45 +10,45 @@
       "hit@1": 0.897,
       "hit@3": 0.931,
       "hit@5": 0.948,
-      "mrr@10": 0.917,
-      "ndcg@10": 0.866,
-      "precision@5": 0.893,
+      "mrr@10": 0.914,
+      "ndcg@10": 0.862,
+      "precision@5": 0.886,
       "category@1": 0.897,
-      "latency_p50_ms": 3.0,
-      "latency_p95_ms": 5.1
+      "latency_p50_ms": 2.3,
+      "latency_p95_ms": 4.0
     },
     "Dense only": {
       "hit@1": 0.845,
       "hit@3": 0.914,
       "hit@5": 0.931,
       "mrr@10": 0.88,
-      "ndcg@10": 0.816,
-      "precision@5": 0.824,
+      "ndcg@10": 0.814,
+      "precision@5": 0.821,
       "category@1": 0.879,
-      "latency_p50_ms": 30.4,
-      "latency_p95_ms": 35.2
+      "latency_p50_ms": 22.9,
+      "latency_p95_ms": 29.7
     },
     "Hybrid (RRF)": {
       "hit@1": 0.897,
       "hit@3": 0.914,
       "hit@5": 0.931,
       "mrr@10": 0.914,
-      "ndcg@10": 0.873,
-      "precision@5": 0.89,
+      "ndcg@10": 0.869,
+      "precision@5": 0.886,
       "category@1": 0.914,
-      "latency_p50_ms": 30.6,
-      "latency_p95_ms": 36.9
+      "latency_p50_ms": 25.3,
+      "latency_p95_ms": 31.6
     },
     "Hybrid + rerank": {
       "hit@1": 0.948,
       "hit@3": 0.966,
       "hit@5": 0.983,
-      "mrr@10": 0.959,
+      "mrr@10": 0.96,
       "ndcg@10": 0.92,
       "precision@5": 0.941,
       "category@1": 0.966,
-      "latency_p50_ms": 426.0,
-      "latency_p95_ms": 508.0
+      "latency_p50_ms": 369.5,
+      "latency_p95_ms": 426.2
     },
     "Hybrid + rerank + expansion": {
       "hit@1": 0.966,
@@ -58,8 +58,8 @@
       "ndcg@10": 0.944,
       "precision@5": 0.972,
       "category@1": 0.983,
-      "latency_p50_ms": 419.4,
-      "latency_p95_ms": 484.2
+      "latency_p50_ms": 370.3,
+      "latency_p95_ms": 421.7
     }
   },
   "per_query": [
@@ -721,40 +721,40 @@
     "category": {
       "accuracy": 1.0,
       "macro_f1": 1.0,
-      "n_test": 200
+      "n_test": 201
     },
     "assignment_group": {
-      "accuracy": 1.0,
-      "macro_f1": 1.0,
-      "n_test": 200
+      "accuracy": 0.995,
+      "macro_f1": 0.997,
+      "n_test": 201
     },
     "impact": {
-      "accuracy": 0.415,
-      "macro_f1": 0.379,
-      "n_test": 200
+      "accuracy": 0.428,
+      "macro_f1": 0.389,
+      "n_test": 201
     },
     "urgency": {
-      "accuracy": 0.48,
-      "macro_f1": 0.438,
-      "n_test": 200
+      "accuracy": 0.483,
+      "macro_f1": 0.446,
+      "n_test": 201
     },
     "priority": {
-      "accuracy": 0.47,
-      "macro_f1": 0.353,
-      "p1_p2_recall": 0.583,
+      "accuracy": 0.478,
+      "macro_f1": 0.34,
+      "p1_p2_recall": 0.649,
       "note": "impact/urgency are only partly inferable from text; P1/P2 recall matters most"
     },
     "resolution_time": {
-      "mae_p50_hrs": 22.26,
-      "mae_baseline_global_median_hrs": 25.14,
-      "p90_coverage": 0.855,
-      "n_test": 200,
+      "mae_p50_hrs": 22.36,
+      "mae_baseline_global_median_hrs": 25.09,
+      "p90_coverage": 0.856,
+      "n_test": 201,
       "split": "time-based (last 20% by opened_at)"
     },
     "sla_breach": {
-      "roc_auc": 0.713,
-      "brier": 0.197,
-      "base_rate": 0.305
+      "roc_auc": 0.702,
+      "brier": 0.199,
+      "base_rate": 0.304
     }
   },
   "generation": {
@@ -765,11 +765,121 @@
     "citation_coverage": 1.0,
     "invalid_citation_rate": 0.0,
     "safety_flag_rate": 0.0,
-    "step_token_f1_vs_ground_truth": 0.694,
+    "step_token_f1_vs_ground_truth": 0.697,
     "root_cause_top1_accuracy": 0.966,
-    "mean_fix_accuracy": 0.751,
+    "mean_fix_accuracy": 0.761,
     "llm_judge_pass_rate": null,
-    "latency_p50_ms": 429.5,
-    "latency_p95_ms": 482.5
+    "latency_p50_ms": 376.1,
+    "latency_p95_ms": 431.5
+  },
+  "fallback": {
+    "selector": "ml",
+    "training": {
+      "logistic_regression": 0.6758,
+      "gradient_boosting": 0.7272
+    },
+    "training_heuristic": 0.582,
+    "ml": {
+      "pattern_accuracy": 0.983,
+      "n": 58
+    },
+    "heuristic": {
+      "pattern_accuracy": 0.897,
+      "n": 58
+    }
+  },
+  "copilot_nlu": {
+    "accuracy": 0.967,
+    "n_test": 30,
+    "n_train": 189,
+    "intents": 12,
+    "per_intent": {
+      "greeting": 1.0,
+      "thanks": 1.0,
+      "help": 1.0,
+      "resolve_issue": 1.0,
+      "ticket_status": 1.0,
+      "my_work": 0.67,
+      "sla_risk": 1.0,
+      "knowledge_queue": 1.0,
+      "kb_stats": 1.0,
+      "system_health": 1.0,
+      "alerts": 1.0,
+      "quality": 1.0
+    },
+    "errors": [
+      {
+        "text": "what am I working on",
+        "gold": "my_work",
+        "pred": "ticket_status"
+      }
+    ]
+  },
+  "scorecard": {
+    "gates": [
+      {
+        "gate": "Retrieval Hit@1",
+        "value": 0.966,
+        "target": ">= 0.9",
+        "passed": true
+      },
+      {
+        "gate": "Retrieval Hit@5",
+        "value": 1.0,
+        "target": ">= 0.95",
+        "passed": true
+      },
+      {
+        "gate": "Retrieval p95 latency (ms)",
+        "value": 421.7,
+        "target": "<= 1500",
+        "passed": true
+      },
+      {
+        "gate": "Out-of-scope refusal rate",
+        "value": 1.0,
+        "target": ">= 0.95",
+        "passed": true
+      },
+      {
+        "gate": "False refusal rate",
+        "value": 0.0,
+        "target": "<= 0.05",
+        "passed": true
+      },
+      {
+        "gate": "Triage category accuracy (unseen)",
+        "value": 0.914,
+        "target": ">= 0.8",
+        "passed": true
+      },
+      {
+        "gate": "Grounded answers",
+        "value": 1.0,
+        "target": ">= 0.95",
+        "passed": true
+      },
+      {
+        "gate": "Citation coverage",
+        "value": 1.0,
+        "target": ">= 0.9",
+        "passed": true
+      },
+      {
+        "gate": "ML fallback correct pattern",
+        "value": 0.983,
+        "target": ">= 0.9",
+        "passed": true
+      },
+      {
+        "gate": "Copilot intent accuracy",
+        "value": 0.967,
+        "target": ">= 0.9",
+        "passed": true
+      }
+    ],
+    "passed": 10,
+    "total": 10,
+    "all_passed": true
   }
 }

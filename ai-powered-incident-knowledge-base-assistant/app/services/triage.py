@@ -9,6 +9,7 @@ from datetime import datetime
 
 from app.core.logging import get_logger
 from app.llm.openrouter_client import LLMUnavailable, OpenRouterClient, parse_json
+from app.observability.tracing import traceable
 from app.retrieval.filters import CATEGORIES
 from app.retrieval.hybrid import HybridRetriever
 from app.schemas.models import SearchOptions, TriageRequest, TriageResponse
@@ -27,6 +28,7 @@ class TriageService:
         self.m, self.r, self.llm = models, retriever, llm
         self.df = retriever.df
 
+    @traceable("tool", "triage")
     def triage(self, req: TriageRequest) -> TriageResponse:
         text = req.text.strip()
         env = req.environment or "Production"

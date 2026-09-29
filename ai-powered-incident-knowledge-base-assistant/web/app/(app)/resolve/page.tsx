@@ -12,7 +12,7 @@ import type { IncidentHit, ResolveResponse } from "@/lib/types";
 const MODE_LABEL = (m: ResolveResponse["llm_meta"]) => ({
   llm: `LLM · ${m.model_used} · fallback level ${m.fallback_level}`,
   cache: `Cache · ${m.model_used}`,
-  extractive: "Extractive fallback (no LLM)",
+  extractive: "ML fallback · level 3 (no LLM available)",
   skipped: "Not generated (out of scope)",
 }[m.mode]);
 

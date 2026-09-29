@@ -1,7 +1,8 @@
 """Grounded resolution suggestion: retrieved incidents -> LLM (with fallback) -> validated, cited answer.
-If every LLM level fails, an extractive answer is composed from the best historical fix (fallback level 3)."""
+If every LLM level fails, the ML answer selector (app/services/answer_selector.py) picks the most likely root cause
+among the retrieved incidents and its documented fix is served with citations (fallback level 3, no generation)."""
 import re
-from collections import Counter, defaultdict
+from collections import defaultdict
 
 import pandas as pd
 
@@ -42,8 +43,10 @@ def root_cause_distribution(df: pd.DataFrame, hits: list[Hit]) -> list[RootCause
 
 
 class ResolutionService:
-    def __init__(self, s: Settings, df: pd.DataFrame, llm: OpenRouterClient, rc_stats: pd.DataFrame):
+    def __init__(self, s: Settings, df: pd.DataFrame, llm: OpenRouterClient, rc_stats: pd.DataFrame, selector=None):
+        from app.services.answer_selector import AnswerSelector
         self.s, self.df, self.llm, self.rc_stats = s, df, llm, rc_stats
+        self.selector = selector or AnswerSelector()
 
     def suggest(self, query: str, hits: list[Hit], confidence: float, triage: dict | None = None
                 ) -> tuple[ResolutionSuggestion, LLMMeta, str]:
@@ -85,23 +88,24 @@ class ResolutionService:
             confidence=round(0.5 * llm_conf + 0.5 * confidence, 3))
 
     def extractive(self, hits: list[Hit], rcs: list[RootCauseHypothesis], confidence: float) -> ResolutionSuggestion:
-        """Deterministic, LLM-free answer: the documented fix of the dominant, historically most successful root cause."""
+        """LLM-free answer (fallback level 3): the ML answer selector ranks the candidate root causes and the chosen
+        cause's documented fix is served with citations - nothing is generated, so nothing can be invented."""
         if not hits:
             return ResolutionSuggestion(summary="Insufficient evidence in the knowledge base", escalate=True,
                                         escalation_reason="No similar historical incident found", confidence=0.0)
-        by_rc = defaultdict(list)
-        for h in hits:
-            by_rc[self.df.at[h.row, "root_cause_id"]].append(h)
-        share = Counter({k: sum(max(h.final, 1e-3) for h in v) for k, v in by_rc.items()})
-        best_rc = max(share, key=lambda k: share[k] * (0.5 + float(self.rc_stats.loc[k, "success"]) if k in self.rc_stats.index else share[k]))
-        best = by_rc[best_rc]
+        ranked = self.selector.rank(self.df, hits, self.rc_stats)
+        best_rc, p = ranked.at[0, "root_cause_id"], float(ranked.at[0, "score"])
+        best = [h for h in hits if self.df.at[h.row, "root_cause_id"] == best_rc]
         r = self.df.iloc[best[0].row]
         cites = [self.df.at[h.row, "incident_id"] for h in best][:3]
         steps = [ResolutionStep(action=s, citations=cites) for s in r.steps_list]
-        alt = [x.root_cause for x in rcs[1:3] if x.root_cause != r.root_cause]
-        summary = (f"[LLM unavailable - extractive answer] {len(best)} similar past incident(s) ({', '.join(cites)}) "
+        alt = [self.df.loc[self.df.root_cause_id == rc, "root_cause"].iat[0] for rc in ranked["root_cause_id"][1:3]]
+        how = f"ML answer selector, p={p:.2f}" if self.selector.is_ml else "evidence-weighted rule"
+        summary = (f"[LLM unavailable - {how}] {len(best)} similar past incident(s) ({', '.join(cites)}) "
                    f"were caused by: {r.root_cause}. Apply the documented fix below."
                    + (f" If it does not apply, check: {'; '.join(alt)}." if alt else ""))
+        conf = round(0.5 * confidence + 0.5 * p, 3) if self.selector.is_ml else round(confidence * 0.9, 3)
+        low = conf < 0.5
         return ResolutionSuggestion(summary=summary, likely_root_causes=rcs[:3], steps=steps, workaround=r.workaround,
-                                    escalate=confidence < 0.5, escalation_reason="low retrieval confidence" if confidence < 0.5 else None,
-                                    confidence=round(confidence * 0.9, 3))
+                                    escalate=low, escalation_reason="low confidence in the selected fix" if low else None,
+                                    confidence=conf)

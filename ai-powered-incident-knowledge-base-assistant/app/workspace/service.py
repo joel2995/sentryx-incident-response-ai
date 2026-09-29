@@ -334,6 +334,42 @@ def candidate_from_draft(ws: WorkspaceStore, actor: str, draft: dict, category: 
 
 
 # ---------------------------------------------------------------- admin KPIs
+def streaming_overview(limit: int = 15) -> dict:
+    """Producer status, consumer-group lag and latest alerts, for the admin console."""
+    import json
+    import sqlite3
+
+    from app.core.config import get_settings
+    from app.events import get_bus
+
+    s = get_settings()
+    wh = s.storage_dir / "warehouse.db"
+    out = {"bus": get_bus().status(), "consumer_groups": {}, "alerts": [], "alert_counts": {},
+           "stream_events": 0}
+    offsets_dir = s.events_dir / "_offsets"
+    if offsets_dir.exists():
+        for f in offsets_dir.glob("*.json"):
+            offs = json.loads(f.read_text() or "{}")
+            lag = {}
+            for topic, pos in offs.items():
+                p = s.events_dir / f"{topic}.jsonl"
+                if p.exists():
+                    lag[topic] = max(0, p.stat().st_size - pos)
+            out["consumer_groups"][f.stem] = {"lag_bytes": sum(lag.values()), "topics": len(offs)}
+    if wh.exists():
+        with sqlite3.connect(wh) as c:
+            c.row_factory = sqlite3.Row
+            names = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "stream_events" in names:
+                out["stream_events"] = c.execute("SELECT COUNT(*) FROM stream_events").fetchone()[0]
+                out["alert_counts"] = {r["type"]: r["n"] for r in c.execute(
+                    "SELECT type, COUNT(*) n FROM stream_events WHERE type LIKE 'alert.%' GROUP BY type")}
+                out["alerts"] = [{"type": r["type"], "event_time": r["event_time"], **json.loads(r["data"])} for r in c.execute(
+                    "SELECT type, event_time, data FROM stream_events WHERE type LIKE 'alert.%' ORDER BY ts DESC, event_time DESC LIMIT ?",
+                    (limit,))]
+    return out
+
+
 def admin_overview(ws: WorkspaceStore) -> dict:
     eng = get_engine()
     fb = eng.feedback.stats()

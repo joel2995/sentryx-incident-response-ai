@@ -21,6 +21,7 @@ from app.core.guardrails import egress_filter
 from app.core.logging import get_logger, log_event
 from app.core.metrics import LLM_CALLS, LLM_TOKENS
 from app.core.net import use_system_certificates
+from app.observability.tracing import traceable
 
 log = get_logger(__name__)
 
@@ -111,6 +112,50 @@ class OpenRouterClient:
                 "primary_model": self.s.llm_primary_model, "fallback_models": self.s.fallback_models,
                 "circuit_open": self.breaker.is_open}
 
+    # ------------------------------------------------------------------ health check
+    def probe(self, model: str, timeout_s: float = 40.0) -> dict:
+        """Call ONE model directly (no cache, no routing, no fallback) with a tiny JSON task; report the outcome.
+        Used by the admin "Test LLM chain" button and scripts/check_llm.py to show which models really answer."""
+        if not self.enabled:
+            return {"model": model, "ok": False, "error": "LLM disabled (no OPENROUTER_API_KEY or LLM_MODE=offline)"}
+        msgs = [{"role": "system", "content": "Reply with JSON only."},
+                {"role": "user", "content": 'Classify this IT incident. Return {"category": "<one word>", "ok": true}. '
+                                            "Incident: users cannot log in because the database is refusing connections."}]
+        t = time.perf_counter()
+        try:
+            out = self._call([model], msgs, json_mode=True, max_tokens=120, deadline=time.perf_counter() + timeout_s)
+            return {"model": model, "ok": True, "latency_ms": round((time.perf_counter() - t) * 1000),
+                    "answered_by": out["model"], "sample": parse_json(out["text"]), "tokens": out["prompt_tokens"] + out["completion_tokens"]}
+        except Exception as e:  # noqa: BLE001 - report every failure mode (401 key, 404 model, 429 rate limit, timeout, bad JSON)
+            return {"model": model, "ok": False, "latency_ms": round((time.perf_counter() - t) * 1000),
+                    "error": f"{e.__class__.__name__}: {str(e)[:180]}"}
+
+    def check_chain(self) -> dict:
+        """Probe every model of the fallback chain (and the validator) in parallel."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        chain = [self.s.llm_primary_model, *self.s.fallback_models]
+        roles = {m: ("primary" if i == 0 else f"fallback {i}") for i, m in enumerate(chain)}
+        roles.setdefault(self.s.llm_validator_model, "validator (LLM judge)")
+        with ThreadPoolExecutor(max_workers=len(roles)) as ex:
+            results = list(ex.map(self.probe, roles))
+        for r in results:
+            r["role"] = roles[r["model"]]
+        working = [r["model"] for r in results if r["ok"] and r["role"] != "validator (LLM judge)"]
+        errors = " ".join(r.get("error", "") for r in results)
+        hint = None
+        if not working and "free-models-per-day" in errors:
+            hint = ("The OpenRouter key has used today's free-model quota (about 50 requests/day without credits, 1,000/day after "
+                    "a one-time $10 top-up). It resets at 00:00 UTC. Until then answers come from the ML fallback.")
+        elif not working and ("401" in errors or "No auth" in errors or "User not found" in errors):
+            hint = "The OpenRouter key is invalid or revoked - create a new key and put it in .env (OPENROUTER_API_KEY)."
+        elif not working and "404" in errors:
+            hint = "A model name no longer exists on OpenRouter - check https://openrouter.ai/models?q=free and update .env."
+        return {"enabled": self.enabled, "circuit_open": self.breaker.is_open, "models": results, "hint": hint,
+                "working": len(working), "chain_length": len(chain),
+                "verdict": ("LLM working" if working else "no LLM reachable - answers use the ML fallback (level 3)")
+                if self.enabled else "LLM disabled - answers use the ML fallback (level 3)"}
+
     # ------------------------------------------------------------------ transport
     def _call(self, models: list[str], messages: list[dict], json_mode: bool, max_tokens: int, deadline: float | None = None) -> dict:
         out = self._send(models, messages, json_mode, max_tokens, deadline)
@@ -176,6 +221,10 @@ class OpenRouterClient:
         return None
 
     # ------------------------------------------------------------------ public
+    @traceable("llm", "openrouter_completion", process_outputs=lambda r: {
+        "output": r.text[:4000], "model": r.model, "fallback_level": r.fallback_level, "mode": r.mode, "latency_ms": r.latency_ms,
+        "usage_metadata": {"input_tokens": r.prompt_tokens, "output_tokens": r.completion_tokens,
+                           "total_tokens": r.prompt_tokens + r.completion_tokens}})
     def complete(self, messages: list[dict], json_mode: bool = True, max_tokens: int | None = None,
                  models: list[str] | None = None, budget_s: float | None = None) -> LLMResult:
         """Raises LLMUnavailable if every LLM level failed (caller applies L3)."""

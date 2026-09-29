@@ -16,15 +16,17 @@ jobs:
         uses: actions/cache@v4
         with: {path: ~/.cache/huggingface, key: hf-bge-small-msmarco-v1}
       - name: Lint
-        run: ruff check app tests scripts ui
+        run: ruff check app tests scripts pipelines mcp_server
       - name: Data engineering (clean raw ServiceNow export, quality gates)
         run: python -m pipelines.itsm_etl
+      - name: Warehouse analytics (optimised SQLite SQL + scikit-learn model)
+        run: python -m pipelines.analytics
       - name: Build indexes and models
         run: python scripts/build_index.py && python scripts/train_models.py
       - name: Tests (includes eval gate Hit@5 >= 0.93)
         run: pytest
       - name: Evaluation report (LLM offline - no quota use)
-        run: LLM_MODE=offline python -m app.evaluation.run_eval
+        run: LLM_MODE=offline python -m app.evaluation.run_eval --gate
       - uses: actions/upload-artifact@v4
         with: {name: eval-report, path: reports/}
   web:

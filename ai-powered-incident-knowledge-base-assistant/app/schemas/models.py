@@ -179,6 +179,7 @@ class ResolveResponse(BaseModel):
     warnings: list[str] = []
     query_log_id: int | None = None
     guardrails: dict[str, Any] | None = None
+    trace_id: str | None = Field(None, description="LangSmith trace of this answer (when tracing is enabled)")
 
 
 class TriageRequest(BaseModel):

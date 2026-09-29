@@ -86,10 +86,10 @@ export default function Home() {
 
       {err && <Alert kind="error">{err}</Alert>}
       {ready && !ready.llm.enabled && (
-        <Alert>Running without an OpenRouter key: answers are <b>extractive</b>, composed from documented historical fixes with citations.
+        <Alert>Running without an OpenRouter key: the <b>ML answer selector</b> serves the best documented historical fix, with citations.
           Add <code className="font-mono">OPENROUTER_API_KEY</code> to <code className="font-mono">.env</code> and restart the API for LLM answers.</Alert>
       )}
-      {ready?.llm.circuit_open && <Alert kind="warning">The LLM provider failed repeatedly; answers use the extractive fallback for a minute.</Alert>}
+      {ready?.llm.circuit_open && <Alert kind="warning">The LLM provider failed repeatedly; answers use the ML fallback for a minute.</Alert>}
 
       <div className="mt-8 grid gap-8 lg:grid-cols-2">
         <div>
@@ -109,7 +109,7 @@ export default function Home() {
           <span>{ready.incidents.toLocaleString()} incidents indexed</span>
           <span>{ready.embedding_model.split("/").pop()} · {ready.vector_backend}</span>
           <span>reranker {ready.reranker ? "on" : "off"}</span>
-          <span>LLM: {ready.llm.enabled ? ready.llm.primary_model : "offline (extractive)"}</span>
+          <span>LLM: {ready.llm.enabled ? ready.llm.primary_model : "offline (ML fallback)"}</span>
           <a className="underline hover:text-ink" href="http://localhost:8000/docs" target="_blank" rel="noreferrer">API docs</a>
         </p>
       )}

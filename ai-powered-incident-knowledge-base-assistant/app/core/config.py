@@ -32,6 +32,18 @@ class Settings(BaseSettings):
     # ---- Agents: "langgraph" (StateGraph orchestration) or "native" (plain-Python orchestrator, same decisions)
     agent_engine: str = "langgraph"
 
+    # ---- Event streaming: "file" = local append-only event log (default, no broker needed), "kafka", "off"
+    event_bus: str = "file"
+    kafka_bootstrap_servers: str = "localhost:9092"
+    kafka_topic_prefix: str = "incident-kb"
+    stream_logs: bool = False               # also ship WARNING+ structured logs to the <prefix>.logs topic
+
+    # ---- LangSmith tracing (optional; free account at smith.langchain.com). Inputs are masked before upload.
+    langsmith_tracing: bool = False
+    langsmith_api_key: SecretStr = SecretStr("")
+    langsmith_project: str = "incident-kb-assistant"
+    langsmith_endpoint: str = "https://api.smith.langchain.com"
+
     # ---- Retrieval
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_fallback_model: str = "sentence-transformers/all-MiniLM-L6-v2"
@@ -90,6 +102,15 @@ class Settings(BaseSettings):
     @property
     def workspace_db(self) -> Path:
         return self.storage_dir / "workspace.db"
+
+    @property
+    def events_dir(self) -> Path:
+        """File event bus: one append-only JSONL log per topic (the local stand-in for Kafka)."""
+        return self.storage_dir / "events"
+
+    @property
+    def analytics_path(self) -> Path:
+        return self.kb_path.parent / "analytics.json"
 
     @property
     def kb_additions_path(self) -> Path:

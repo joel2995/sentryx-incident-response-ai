@@ -1,101 +1,161 @@
-"""Render docs/architecture.{png,jpeg,pdf}.  Usage: python scripts/make_architecture_diagram.py"""
+"""Render docs/architecture.{png,jpeg,pdf}.  Usage: python scripts/make_architecture_diagram.py
+
+Four lanes: offline data preparation (dataset -> index/models), the online query path (question -> cited answer),
+the workflow/enterprise layer (agents, tickets, knowledge governance, feedback) and streaming / big data /
+analytics / assistant / observability (Kafka, SQL warehouse, Copilot, LangSmith).
+"""
 from pathlib import Path
 
 import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.patches import FancyArrowPatch, FancyBboxPatch  # noqa: E402
+from matplotlib.patches import FancyArrowPatch, FancyBboxPatch, Patch  # noqa: E402
 
 OUT = Path(__file__).resolve().parents[1] / "docs"
-INK, INK2, EDGE = "#0b0b0b", "#52514e", "#b9b8b0"
-FILL = {"data": "#eef3fb", "offline": "#f3f0fb", "store": "#fdf4e3", "online": "#e9f7f1", "agent": "#fdeef3",
-        "ext": "#f0efec", "ui": "#eef3fb"}
-ACCENT = {"data": "#2a78d6", "offline": "#4a3aa7", "store": "#c98500", "online": "#1baf7a", "agent": "#d55181",
-          "ext": "#898781", "ui": "#2a78d6"}
+BG, INK, INK2, EDGE = "#fcfcfb", "#0b0b0b", "#52514e", "#b9b8b0"
+FILL = {"data": "#eef3fb", "offline": "#f3f0fb", "store": "#fdf4e3", "online": "#e9f7f1", "guard": "#fdecec",
+        "agent": "#fdeef3", "ext": "#f0efec", "ui": "#eef3fb"}
+ACCENT = {"data": "#2a78d6", "offline": "#4a3aa7", "store": "#c98500", "online": "#1baf7a", "guard": "#d03b3b",
+          "agent": "#d55181", "ext": "#898781", "ui": "#2a78d6"}
+LINE_H = 2.95
+DY = 36          # lanes A-C are drawn above lane D
+OFF = {"y": DY}
 
-fig, ax = plt.subplots(figsize=(18, 11))
-ax.set_xlim(0, 180)
-ax.set_ylim(0, 110)
+fig, ax = plt.subplots(figsize=(20, 16.4))
+ax.set_xlim(0, 200)
+ax.set_ylim(0, 164)
 ax.axis("off")
-fig.patch.set_facecolor("#fcfcfb")
+fig.patch.set_facecolor(BG)
 
 
-def box(x, y, w, h, title, lines=(), kind="online", size=10):
-    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.4,rounding_size=1.2", fc=FILL[kind], ec=ACCENT[kind], lw=1.4))
-    ax.text(x + w / 2, y + h - 2.6, title, ha="center", va="top", fontsize=size, fontweight="bold", color=INK)
+def box(x, y, w, h, title, lines=(), kind="online", size=9.6, n=None):
+    y += OFF["y"]
+    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.4,rounding_size=1.2", fc=FILL[kind], ec=ACCENT[kind], lw=1.5))
+    label = f"{n}  {title}" if n else title
+    ax.text(x + w / 2, y + h - 2.3, label, ha="center", va="top", fontsize=size, fontweight="bold", color=INK)
     for i, t in enumerate(lines):
-        ax.text(x + w / 2, y + h - 6.6 - i * 3.3, t, ha="center", va="top", fontsize=8.2, color=INK2)
-    return (x, y, w, h)
+        ax.text(x + w / 2, y + h - 6.0 - i * LINE_H, t, ha="center", va="top", fontsize=7.9, color=INK2)
 
 
 def lane(x, y, w, h, label):
+    y += OFF["y"]
     ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.3,rounding_size=1.5", fc="none", ec=EDGE, lw=1, ls="--"))
-    ax.text(x + 1.5, y + h - 1.2, label, ha="left", va="top", fontsize=9, color=INK2, fontstyle="italic")
+    ax.text(x + 1.5, y + h - 0.9, label, ha="left", va="top", fontsize=9.5, color=INK2, fontstyle="italic", fontweight="bold")
 
 
-def arrow(p, q, label=None, style="-|>", color=INK2, rad=0.0):
-    a = FancyArrowPatch(p, q, arrowstyle=style, mutation_scale=12, color=color, lw=1.3, connectionstyle=f"arc3,rad={rad}")
-    ax.add_patch(a)
+def arrow(p, q, label=None, color=INK2, rad=0.0, ls="-", lx=0.0, ly=1.3):
+    p, q = (p[0], p[1] + OFF["y"]), (q[0], q[1] + OFF["y"])
+    ax.add_patch(FancyArrowPatch(p, q, arrowstyle="-|>", mutation_scale=13, color=color, lw=1.4, ls=ls,
+                                 connectionstyle=f"arc3,rad={rad}"))
     if label:
-        ax.text((p[0] + q[0]) / 2, (p[1] + q[1]) / 2 + 1.2, label, ha="center", fontsize=7.8, color=INK2,
-                bbox=dict(fc="#fcfcfb", ec="none", pad=0.6))
+        ax.text((p[0] + q[0]) / 2 + lx, (p[1] + q[1]) / 2 + ly, label, ha="center", fontsize=7.4, color=INK2,
+                bbox=dict(fc=BG, ec="none", pad=0.5))
 
 
-ax.text(90, 107, "AI-Powered Incident Knowledge Base Assistant - Architecture (data → response)", ha="center", fontsize=15, fontweight="bold", color=INK)
+ax.text(100, 162.6, "AI-Powered Incident Knowledge Base Assistant  -  System Architecture (dataset → user's answer)",
+        ha="center", va="top", fontsize=15.5, fontweight="bold", color=INK)
 
-# ---------------- offline lane
-lane(2, 58, 176, 44, "OFFLINE  -  data preparation, indexing, training")
-box(5, 80, 30, 18, "Source data", ["Seed xlsx (150 rows, 7 unique)", "ITSM_data.csv (46,606 real)", "UCI event log (141k events)"], "data")
-box(41, 80, 32, 18, "Dataset builder", ["fix labels · 50 failure patterns", "calibrated synthetic rows", "validation gates → 1,000 rows"], "offline")
-box(79, 80, 30, 18, "Ingestion pipeline", ["Pydantic row validation", "normalise · PII redaction", "document = symptoms+cause+fix"], "offline")
-box(115, 86, 28, 12, "Embeddings", ["bge-small-en-v1.5 (384-d)", "fallback MiniLM → LSA"], "offline", 9.5)
-box(115, 72, 28, 11, "BM25 index", ["error-code aware tokenizer"], "offline", 9.5)
-box(115, 60, 28, 10, "ML training", ["triage · ETA quantiles · SLA risk"], "offline", 9.5)
-box(149, 82, 27, 16, "Vector store", ["ChromaDB + metadata", "(NumPy fallback)"], "store")
-box(149, 61, 27, 17, "Model & index store", ["bm25.pkl · kb.pkl", "joblib models", "metrics.json"], "store")
-arrow((35, 89), (41, 89))
-arrow((73, 89), (79, 89), "CSV/XLSX")
-arrow((109, 92), (115, 92))
-arrow((109, 86), (115, 78))
-arrow((109, 84), (115, 66))
-arrow((143, 92), (149, 91))
-arrow((143, 77), (149, 72))
-arrow((143, 65), (149, 67))
+# =============================================================== A. OFFLINE
+lane(1, 85, 198, 36, "A.  OFFLINE  -  data engineering, knowledge-base build, indexing and model training  (scripts/, pipelines/)")
+box(3, 88, 27, 27, "Source data", ["Seed incident file", "(150 rows, only 7 unique)", "ServiceNow ITSM export", "(46,606 real tickets)",
+                                   "UCI incident event log", "(141k events)"], "data", n="1")
+box(34, 88, 29, 27, "Data engineering (ETL)", ["itsm_etl.py: extract → profile", "clean dates, durations, labels", "8 data-quality gates",
+                                               "→ SQLite warehouse", "→ calibration statistics", "(priority mix, SLA, durations)"], "offline", n="2")
+box(67, 88, 30, 27, "Dataset builder", ["fix duplicated / mislabelled rows", "50 failure patterns", "101 real-world root causes",
+                                        "3 writing voices per incident", "validation gates", "= 1,000-incident KB (CSV/XLSX)"], "offline", n="3")
+box(101, 88, 30, 27, "Ingestion pipeline", ["Pydantic row validation", "normalise text", "mask personal data + secrets",
+                                            "1 incident = 1 document", "(symptoms + error + cause + fix)", "content hash → incremental"], "offline", n="4")
+box(135, 106, 29, 10.5, "Embeddings", ["bge-small-en-v1.5 (384-d)"], "offline", size=9.2, n="5a")
+box(135, 96.5, 29, 8, "BM25 keyword index", ["error-code-aware tokenizer"], "offline", size=9.2, n="5b")
+box(135, 87.5, 29, 7.5, "ML training", ["triage · ETA · SLA · answer selector"], "offline", size=9.2, n="5c")
+box(168, 103, 29, 13, "Vector store", ["ChromaDB: documents,", "metadata + vectors (NumPy fallback)"], "store", n="6")
+box(168, 88, 29, 12, "Index & model store", ["BM25 · KB snapshot", "joblib models · metrics · model card"], "store")
+arrow((30, 101.5), (34, 101.5))
+arrow((63, 101.5), (67, 101.5), "calibrates")
+arrow((97, 101.5), (101, 101.5), "1,000 rows", ly=4.6)
+arrow((131, 108), (135, 110.5))
+arrow((131, 100.5), (135, 100.5))
+arrow((131, 93), (135, 91.5))
+arrow((164, 111), (168, 110))
+arrow((164, 100.5), (168, 96))
+arrow((164, 91), (168, 92))
 
-# ---------------- online lane
-lane(2, 3, 176, 52, "ONLINE  -  FastAPI microservice (/api/v1, X-API-Key, rate limit, request-id logs, /metrics)")
-box(5, 33, 24, 17, "Clients", ["Streamlit UI (6 pages)", "REST / OpenAPI", "A2A agents (JSON-RPC)"], "ui")
-box(33, 33, 24, 17, "Guardrails", ["length · prompt injection", "PII redaction", "self-query filters"], "online")
-box(61, 36, 30, 14, "Hybrid retrieval", ["BM25 top-50 ∥ dense top-50", "metadata filters"], "online")
-box(61, 20, 30, 13, "Fusion & rerank", ["RRF (k=60) → cross-encoder", "+ feedback boost · diversity"], "online")
-box(33, 7, 24, 20, "Confidence / OOD", ["calibrated rerank + cosine", "< 0.40 → refuse", "(no hallucinated fix)"], "online")
-box(95, 36, 27, 14, "Resolver", ["grounded prompt, cites", "INC-ids, JSON output"], "online")
-box(95, 20, 27, 13, "Validator + fix accuracy", ["citations · safety rules", "LLM judge (optional)"], "online")
-box(95, 5, 27, 12, "Triage / ETA / RCA", ["classifier+kNN · ITIL matrix", "quantile GBM · 5-Whys"], "online")
-box(128, 31, 22, 19, "LLM gateway", ["L0 cache", "L1 OpenRouter models[]", "L2 app chain · breaker", "L3 extractive answer"], "online", 9.5)
-box(155, 36, 21, 14, "OpenRouter", ["gpt-4o-mini →", "gemini-flash → llama"], "ext")
-box(128, 5, 48, 24, "Multi-agent workflow (A2A)", ["incident-commander → triage-agent → knowledge-agent", "→ validator-agent → L1 decide → rca-agent", "→ L2 decide → L3 problem record + change request",
-                                                   "handoff packet · full message trace"], "agent")
-box(61, 5, 30, 12, "Feedback store (SQLite)", ["query log · up/down votes · fix worked?", "knowledge gaps · KB drafts"], "store", 9.5)
+# =============================================================== B. ONLINE
+lane(1, 38, 198, 44, "B.  ONLINE  -  query path: FastAPI microservice behind a Next.js 16 web app  (question → grounded, cited answer)")
+R1, H1 = 62, 16
+box(3, R1, 24, H1, "Users", ["Engineers L1 / L2 / L3", "Knowledge-base admins", "MCP & REST clients"], "ui", n="7")
+box(30, R1, 26, H1, "Next.js web app", ["sign-in · httpOnly session", "role-aware pages", "server-side API proxy"], "ui", n="8")
+box(59, R1, 26, H1, "FastAPI + access control", ["JWT roles (RBAC) · rate limit", "login throttle · audit log", "request-id logs · /metrics"], "online", n="9")
+box(88, R1, 27, H1, "Input guardrails", ["normalise · length limit", "prompt-injection refusal", "mask secrets + personal data"], "guard", n="10")
+box(118, R1, 26, H1, "Query understanding", ["self-query filters", "(P1 · production · last 3 months)", "domain query expansion"], "online", n="11")
+box(147, R1, 24, H1, "Hybrid retrieval", ["BM25 top-50 ∥ dense top-50", "metadata pre-filters"], "online", n="12")
+box(174, R1, 23, H1, "Fusion & rerank", ["RRF (k = 60)", "cross-encoder top-20", "feedback boost · diversity"], "online", n="13")
+for a, b in ((27, 30), (56, 59), (85, 88), (115, 118), (144, 147), (171, 174)):
+    arrow((a, R1 + 8), (b, R1 + 8))
 
-arrow((29, 42), (33, 42), "query")
-arrow((57, 43), (61, 43))
-arrow((76, 36), (76, 33))
-arrow((61, 25), (57, 22), rad=0.1)
-arrow((91, 27), (95, 43), "top-k")
-arrow((108.5, 36), (108.5, 33))
-arrow((122, 43), (128, 43))
-arrow((150, 43), (155, 43), "HTTPS")
-arrow((95, 11), (91, 11))
-arrow((12, 33), (61, 8), None, rad=0.45)
-ax.text(14, 14, "feedback", fontsize=7.8, color=INK2)
-arrow((76, 17), (76, 20), "boost")
-arrow((122, 26), (128, 20))
-arrow((160, 60.5), (82, 50), "indexes + models loaded at startup", rad=-0.05)
+R2 = 41
+box(174, R2, 23, 17, "Confidence gate", ["calibrated rerank + cosine", "< 0.40 → refuse", "→ propose article"], "guard", n="14")
+box(146, R2, 25, 17, "Grounded resolver", ["prompt resolve-v1.4", "KB context sanitised", "every step cites INC-ids"], "online", n="15")
+box(117, R2, 26, 17, "LLM gateway", ["L0 cache → L1/L2 OpenRouter", "free-model chain · breaker", "L3: ML answer selector",
+                                       "egress filter (masking)"], "online", n="16")
+box(88, R2, 26, 17, "Validation & output", ["citations ⊆ retrieved (≥ 80%)", "risky steps → REVIEW REQUIRED", "fix-accuracy score",
+                                                     "optional LLM judge"], "guard", n="17")
+box(59, R2, 26, 17, "Triage & prediction", ["TF-IDF + LR ⊕ kNN category", "ITIL impact × urgency → P1-P4", "quantile GBM ETA · SLA risk"], "online", n="18")
+box(3, R2, 53, 17, "Response to the user", ["ranked similar incidents + 'why it matched' scores", "step-by-step fix, each step citing past incidents",
+                                               "likely root causes · fix accuracy · validation badges", "triage (priority, team, tier, SLA, ETA) · guardrail report"],
+    "ui", n="19")
+arrow((185.5, R1), (185.5, R2 + 17))
+arrow((174, R2 + 8.5), (171, R2 + 8.5))
+arrow((146, R2 + 8.5), (143, R2 + 8.5))
+arrow((117, R2 + 8.5), (114, R2 + 8.5))
+arrow((88, R2 + 8.5), (85, R2 + 8.5))
+arrow((59, R2 + 8.5), (56, R2 + 8.5))
+arrow((182, 88), (160, R1 + H1), "indexes + models loaded at start-up (hot-swapped after re-index)", rad=0.0, lx=-12, ly=0.2)
 
-ax.text(90, 0.6, "Response: ranked incidents with score explanations + cited resolution + validation + fix-accuracy + triage + llm_meta (model, fallback level, latency)",
-        ha="center", fontsize=9, color=INK2)
+# =============================================================== C. WORKFLOW / ENTERPRISE
+lane(1, 2, 198, 33, "C.  WORKFLOW & ENTERPRISE LAYER")
+box(3, 5, 46, 26, "Agent workflow (LangGraph + A2A)", ["StateGraph: retrieve_evidence → triage → resolve", "→ [validate] → L1 decide → rca → L2 decide",
+                                                       "→ L3 problem record (conditional edges)", "9 agents with Agent Cards, JSON-RPC tasks/send",
+                                                       "checkpointer · full message trace"], "agent", n="20")
+box(52, 5, 35, 26, "Tickets & escalation", ["enter at L1 (P1 / security at L2)", "duplicate detection", "escalate one tier → least-busy engineer",
+                                             "handoff packet · RCA at L2", "ITIL problem record at L3"], "agent", n="21")
+box(90, 5, 38, 26, "Knowledge governance", ["engineer proposes an article", "→ curator agent: duplicate, completeness,", "   personal data, secrets, planted text",
+                                             "→ admin approves / edits / rejects", "→ KB additions → hot re-index (seconds)"], "agent", n="22")
+box(131, 5, 32, 26, "Continuous improvement", ["votes → ranking boost", "'did the fix work?' → fix accuracy", "knowledge gaps → AI-drafted articles",
+                                               "evaluation harness · CI gate"], "agent", n="23")
+box(166, 5, 31, 26, "Stores & integrations", ["workspace.db · feedback.db", "(SQLite, WAL, indexed)", "warehouse.db (ETL + stream sink)",
+                                              "MCP server (6 tools)", "LangChain retriever + tools"], "store", n="24")
+arrow((48, R2), (62, 31), "create ticket · escalate", ls="--", color=ACCENT["agent"], lx=11, ly=0)
+
+# =============================================================== D. STREAMING / ANALYTICS / COPILOT / OBSERVABILITY
+OFF["y"] = 0
+lane(1, 2, 198, 33, "D.  KAFKA · ANALYTICS · COPILOT · LANGSMITH")
+box(3, 5, 40, 26, "Kafka event backbone", ["API produces domain events (keyed by ticket)", "topics: tickets · knowledge · queries ·",
+                                           "feedback · guardrails · audit · alerts · logs", "KRaft broker (Docker) or local event log",
+                                           "replay producer: real ServiceNow history"], "store", n="25")
+box(47, 5, 36, 26, "Consumer groups", ["warehouse sink (idempotent)", "major-incident detector (event time)", "SLA monitor: at-risk 80% · breached",
+                                       "at-least-once · committed offsets", "alerts → alerts topic → admin"], "online", n="26")
+box(87, 5, 36, 26, "Warehouse analytics (SQL)", ["46,606 real tickets · fact table", "covering indexes · ANALYZE (×13)",
+                                                 "CTEs · window functions", "scikit-learn long-running model",
+                                                 "→ Insights page"], "offline", n="27")
+box(127, 5, 35, 26, "Incident Copilot (chat)", ["ML intent classifier (96.7%)", "LangGraph dialogue + memory", "live tools: tickets · SLA · fixes",
+                                                "health · alerts · quality (admin)", "role-scoped · guarded"], "agent", n="28")
+box(166, 5, 31, 26, "LangSmith", ["trace per question (masked)", "retrieval · triage · LLM", "LangGraph · Copilot spans",
+                                  "feedback · experiments"], "ext", n="29")
+arrow((43, 18), (47, 18))
+arrow((83, 18), (87, 18))
+ax.text(45, 20.5, "consume", ha="center", fontsize=7.4, color=INK2)
+ax.text(85, 20.5, "sink", ha="center", fontsize=7.4, color=INK2)
+arrow((62, 5 + DY), (43, 26), "domain events", ls="--", color=ACCENT["store"], lx=9, ly=0.5)
+arrow((181, 38), (181, 31), None, ls="--", color=ACCENT["ext"])
+ax.text(183, 34.4, "spans from every stage", fontsize=7.4, color=INK2)
+
+ax.legend(handles=[Patch(fc=FILL[k], ec=ACCENT[k], label=lbl) for k, lbl in (
+    ("data", "data source / user-facing"), ("offline", "offline processing"), ("store", "storage"), ("online", "online service"),
+    ("guard", "guardrail / safety gate"), ("agent", "workflow & enterprise"), ("ext", "external service"))],
+    loc="lower center", bbox_to_anchor=(0.5, -0.03), ncol=7, frameon=False, fontsize=8.5)
+
 OUT.mkdir(exist_ok=True)
 for ext in ("png", "jpeg", "pdf"):
     fig.savefig(OUT / f"architecture.{ext}", dpi=170, bbox_inches="tight", facecolor=fig.get_facecolor())

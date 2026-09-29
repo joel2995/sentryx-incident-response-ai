@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from app.events.bus import publish
 from app.workspace.auth import hash_password, verify_password
 
 SCHEMA = """
@@ -41,6 +42,14 @@ CREATE INDEX IF NOT EXISTS ix_audit_ts ON audit(ts);
 CREATE INDEX IF NOT EXISTS ix_audit_actor ON audit(actor, action);
 """
 TICKET_STATUSES = ("open", "in_progress", "escalated", "resolved", "closed")
+EVENT_FIELDS = ("id", "number", "status", "priority", "category", "assignment_group", "support_tier", "environment", "sla_target_hrs",
+                "sla_due_at", "sla_breach_risk", "eta_p50", "eta_p90", "created_by", "assignee", "created_at", "updated_at",
+                "resolved_at", "duplicate_of", "fix_worked")
+
+
+def ticket_event_data(t: dict) -> dict:
+    """The ticket snapshot carried by every ticket.* event (no free text beyond the already-masked title)."""
+    return {**{k: t.get(k) for k in EVENT_FIELDS}, "title": (t.get("title") or "")[:200]}
 JSON_COLS = ("suggested_resolution", "similar_incidents", "handoff")
 
 
@@ -135,6 +144,10 @@ class WorkspaceStore:
         with self._lock, self._conn() as c:
             c.execute("INSERT INTO audit (ts, actor, role, action, target, detail) VALUES (?,?,?,?,?,?)",
                       (now_iso(), actor, role, action, target, json.dumps(detail or {}, default=str)))
+        data = {"actor": actor, "role": role, "action": action, "target": target, "detail": detail or {}}
+        publish(f"audit.{action}", data, key=target or actor)
+        if action.startswith("kb_"):  # knowledge-base lifecycle also gets its own topic
+            publish(f"kb.{action[3:]}", data, key=target)
 
     def audit_log(self, limit: int = 200, actor: str | None = None) -> list[dict]:
         q, args = "SELECT * FROM audit", []
@@ -159,7 +172,9 @@ class WorkspaceStore:
             tid = cur.lastrowid
             c.execute("UPDATE tickets SET number=? WHERE id=?", (f"TCK-{tid:05d}", tid))
         self.add_event(tid, actor, "created", f"Ticket created ({t.get('priority')}, {t.get('category')})")
-        return self.get_ticket(tid)
+        ticket = self.get_ticket(tid)
+        publish("ticket.created", ticket_event_data(ticket), key=ticket["number"])
+        return ticket
 
     def get_ticket(self, tid: int) -> dict | None:
         with self._conn() as c:
@@ -200,7 +215,10 @@ class WorkspaceStore:
         with self._lock, self._conn() as c:
             c.execute(f"UPDATE tickets SET {', '.join(f'{k}=?' for k in fields)} WHERE id=?", (*fields.values(), tid))
         self.add_event(tid, actor, event, message, data)
-        return self.get_ticket(tid)
+        ticket = self.get_ticket(tid)
+        if ticket:
+            publish(f"ticket.{event}", {**ticket_event_data(ticket), "actor": actor, "message": message[:500]}, key=ticket["number"])
+        return ticket
 
     def add_event(self, tid: int, actor: str, kind: str, message: str, data: dict | None = None) -> None:
         with self._lock, self._conn() as c:

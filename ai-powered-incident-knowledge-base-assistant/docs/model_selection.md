@@ -42,12 +42,12 @@ Every model in the project was chosen by running it on our own tasks. This page 
 | Fallback 3 | `dots-studio/dots-3-note-preview:free` | Passed |
 | Fallback 4 | `openrouter/free` | Auto-router picks any available free model: the last LLM safety net |
 | Validator (judge) | `google/gemma-4-26b-a4b-it:free` | A *different* model family from the answerer (an independent reviewer) |
-| After all of these | **Extractive answer** (no LLM) | Always available, 100% grounded |
+| After all of these | **ML answer selector** (no LLM; serves the documented fix it ranks best) | Always available, 100% grounded, 98.3% correct fix pattern on unseen queries |
 
 **How the chain is used:**
 - The first request sends `models=[primary, fb1, fb2]`, so OpenRouter falls back natively.
 - Our code then tries the remaining models one by one.
-- A **75 s overall budget** caps waiting; after that the extractive answer is returned.
+- A **75 s overall budget** caps waiting; after that the ML fallback answers.
 - 429s move straight to the next model instead of retrying the same one.
 
 **Paid alternative:** `LLM_PRIMARY_MODEL=openai/gpt-4o-mini` is ~2–6 s per answer instead of ~12–18 s, for a fraction of a cent. Free models suit a demo; production would use a paid model with a free fallback.
