@@ -223,6 +223,15 @@ export default function ResolvePage() {
                       {r.validation.llm_verdict && <StatusBadge level={r.validation.llm_verdict === "pass" ? "good" : "critical"}>LLM judge: {r.validation.llm_verdict}</StatusBadge>}
                     </div>
                   )}
+                  {r.guardrails && (
+                    <div className="flex flex-wrap gap-2" title={`Checks: ${r.guardrails.input.checks.join(", ")}`}>
+                      <StatusBadge level="good">Guardrails passed</StatusBadge>
+                      {r.guardrails.input.masked.length > 0 && <StatusBadge level="warning">Masked: {r.guardrails.input.masked.join(", ")}</StatusBadge>}
+                      {(r.guardrails.output?.unsafe_steps.length ?? 0) > 0 && (
+                        <StatusBadge level="critical">{r.guardrails.output!.unsafe_steps.length} step(s) need review</StatusBadge>
+                      )}
+                    </div>
+                  )}
                   {r.fix_accuracy && Object.keys(r.fix_accuracy.components).length > 0 && (
                     <dl className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg bg-surface-2 p-3 text-xs">
                       {Object.entries(r.fix_accuracy.components).map(([k, v]) => (

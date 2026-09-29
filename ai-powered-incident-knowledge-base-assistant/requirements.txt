@@ -12,6 +12,9 @@ openpyxl>=3.1
 rank-bm25>=0.2.2
 sentence-transformers>=3.0
 chromadb>=0.5
+# Agent orchestration (LangGraph state graph) + LangChain retriever/tools adapter
+langgraph>=1.0
+langchain-core>=1.0
 # LLM gateway (OpenRouter is OpenAI-compatible)
 openai>=1.40
 truststore>=0.9          # use OS certificate store (corporate proxies on Windows)

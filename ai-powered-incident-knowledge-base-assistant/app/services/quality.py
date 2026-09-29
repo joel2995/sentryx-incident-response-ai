@@ -5,17 +5,12 @@ from collections import Counter
 
 import pandas as pd
 
+from app.core.guardrails import unsafe_flags
 from app.llm.openrouter_client import LLMUnavailable, OpenRouterClient, parse_json
 from app.llm.prompts import VALIDATE_SYSTEM, VALIDATE_USER
 from app.retrieval.hybrid import Hit
 from app.schemas.models import FixAssessment, ResolutionSuggestion, ValidationReport
 
-UNSAFE = {
-    r"\bdrop (table|database)\b|\btruncate table\b": "destructive database command",
-    r"\brm -rf\b|\bdel /s\b|\bformat [a-z]:": "destructive file-system command",
-    r"disabl\w* (the )?(firewall|mfa|antivirus|edr|ssl|tls|authentication)": "disables a security control",
-    r"chmod 777|grant all privileges": "over-broad permissions",
-}
 INC_ID = re.compile(r"INC-\d+")
 
 
@@ -55,7 +50,7 @@ def validate_rules(sug: ResolutionSuggestion, retrieved_ids: set[str]) -> Valida
     with_cite = sum(1 for st in sug.steps if any(c in retrieved_ids for c in st.citations))
     coverage = with_cite / len(sug.steps) if sug.steps else 0.0
     text = " ".join([sug.summary, sug.workaround or ""] + [s.action for s in sug.steps]).lower()
-    flags = [label for pat, label in UNSAFE.items() if re.search(pat, text)]
+    flags = unsafe_flags(text)
     grounded = bool(sug.steps) and not invalid and coverage >= 0.8
     return ValidationReport(grounded=grounded, citation_coverage=round(coverage, 3), invalid_citations=invalid,
                             safety_flags=flags, method="rules")

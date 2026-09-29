@@ -48,7 +48,8 @@ From [reports/eval_report.md](reports/eval_report.md): 58 hand-written in-scope 
 | Insights | KB analytics, emerging / major-incident cluster detection |
 | Feedback | 👍/👎, correct-incident votes, "did the fix work?", knowledge-gap mining, LLM-drafted KB articles for review |
 | UI | **Next.js 16 + Tailwind** web app (7 pages, light/dark, responsive, SVG charts with tooltips); the Streamlit UI is kept as an alternative |
-| Ops | API key auth, rate limit, input guardrails, JSON logs with request IDs, Prometheus `/metrics`, `/ready`, Docker, CI with lint + tests + eval |
+| Guardrails | Input (normalise, length, prompt-injection, secret + PII masking) → context (planted instructions neutralised) → egress (nothing sensitive sent to OpenRouter) → output (masking, risky steps tagged REVIEW REQUIRED + forced escalation) → grounding (citations, calibrated refusal). See `docs/design.md` §13 |
+| Ops | API key / JWT auth, rate limit, login throttle, JSON logs with request IDs, Prometheus `/metrics`, `/ready`, Docker, CI with lint + tests + eval |
 
 ---
 
@@ -80,8 +81,8 @@ Passwords are set in `.env`; the defaults are in `.env.example`.
 | Training module | Where it is in the project |
 |---|---|
 | **Linux** | Bash scripts `scripts/setup.sh`, `start.sh`, `stop.sh`, `smoke_test.sh` (process management, `nohup`, PID files, health polling with `curl`); `Makefile`; Dockerfile on Debian-slim running as a **non-root user** with a `HEALTHCHECK`; logs in `storage/logs/` |
-| **Python full stack** | FastAPI microservice (REST, Pydantic contracts, JWT auth, RBAC, rate limiting, OpenAPI docs), SQLite databases, **Next.js 16 + TypeScript** frontend with a server-side proxy, Streamlit alternative UI, pytest (44 tests), ruff, GitHub Actions CI |
-| **Gen AI** | RAG with hybrid retrieval (BM25 + bge embeddings + ChromaDB + RRF + cross-encoder rerank), grounded & cited LLM answers via **OpenRouter free models** with a 4-level fallback, JSON repair, LLM-as-judge validation, prompt-injection guard, **9 agents over A2A**, a **knowledge-curator agent**, an **MCP server**, query expansion, calibrated out-of-scope refusal |
+| **Python full stack** | FastAPI microservice (REST, Pydantic contracts, JWT auth, RBAC, rate limiting, OpenAPI docs), SQLite databases (WAL, indexed) + ChromaDB vector store, **Next.js 16 + TypeScript** frontend with a server-side proxy, Streamlit alternative UI, pytest (75 tests), ruff, GitHub Actions CI |
+| **Gen AI** | RAG with hybrid retrieval (BM25 + bge embeddings + ChromaDB + RRF + cross-encoder rerank), grounded & cited LLM answers via **OpenRouter free models** with a 4-level fallback, JSON repair, LLM-as-judge validation, layered guardrails (injection, secret/PII masking, egress filter, risky-output review), **9 agents over A2A orchestrated with LangGraph** (state graph, conditional handoff edges, checkpointer), a **LangChain** retriever + tools adapter, a **knowledge-curator agent**, an **MCP server**, query expansion, calibrated out-of-scope refusal |
 | **Data engineering (cleaning)** | `pipelines/itsm_etl.py`: extract → profile → clean 46,606 real ServiceNow tickets (mixed date formats, negative durations, corrupted fields, translations) → **8 data-quality gates** → load into a **SQLite warehouse** → calibration statistics; the dataset builder fixes the seed file (95% duplicates, shifted labels) with validation gates; PII redaction at ingestion |
 | **Data engineering (training)** | `scripts/train_models.py`: TF-IDF + logistic regression triage, quantile gradient boosting for resolution time, SLA-risk classifier; **leakage-aware** features, time-based split, **run registry** (`storage/models/runs.jsonl`) and generated **model card** (`docs/model_card.md`); evaluation harness with ablation study |
 
@@ -182,7 +183,7 @@ reports/        eval_report.md, eval_results.json
 | `RATE_LIMIT_PER_MINUTE` | `60` | Per key/IP |
 
 ## Tech stack
-Python · FastAPI · Pydantic v2 · ChromaDB · rank_bm25 · sentence-transformers (bge-small, MiniLM cross-encoder) · scikit-learn · OpenRouter via the OpenAI SDK · SQLite · Prometheus client · Next.js 16 + React 19 + Tailwind v4 · Streamlit + Plotly · MCP · Docker · pytest · ruff · GitHub Actions
+Python · FastAPI · Pydantic v2 · ChromaDB · rank_bm25 · sentence-transformers (bge-small, MiniLM cross-encoder) · scikit-learn · OpenRouter via the OpenAI SDK · SQLite · Prometheus client · Next.js 16 + React 19 + Tailwind v4 · LangGraph · LangChain · MCP · Streamlit + Plotly · Docker · pytest · ruff · GitHub Actions
 
 ## Limitations and next steps
 - 850 of the 1,000 incidents are synthetic (calibrated). Swap in a real ServiceNow export with the same columns and rerun `build_index` / `train_models`.

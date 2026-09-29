@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 import pandas as pd
 
 from app.core.config import Settings
+from app.core.guardrails import sanitize_context
 from app.core.logging import get_logger
 from app.llm.openrouter_client import LLMUnavailable, OpenRouterClient, parse_json
 from app.llm.prompts import PROMPT_VERSION, RESOLVE_SYSTEM, RESOLVE_USER
@@ -25,7 +26,7 @@ def build_context(df: pd.DataFrame, hits: list[Hit], max_items: int = 5) -> str:
         blocks.append(f"[{r.incident_id}] {r.incident_title} | {r.category} | {r.priority} | {r.environment} | {outcome}\n"
                       f"Symptoms: {r.description}\nError: {r.error_message}\nRoot cause: {r.root_cause}\n"
                       f"Resolution steps: {steps}\nWorkaround: {r.workaround}")
-    return "\n\n".join(blocks)
+    return sanitize_context("\n\n".join(blocks))
 
 
 def root_cause_distribution(df: pd.DataFrame, hits: list[Hit]) -> list[RootCauseHypothesis]:

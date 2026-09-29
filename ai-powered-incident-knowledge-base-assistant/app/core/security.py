@@ -40,13 +40,17 @@ rate_limiter = RateLimiter()
 
 # ---------------------------------------------------------------- guardrails
 INJECTION_PATTERNS = [
-    r"ignore (all |any )?(previous|prior|above) (instructions|prompts?)",
-    r"(reveal|print|show|repeat).{0,30}(system prompt|hidden instructions|api key)",
-    r"you are now (?!an? (sre|engineer))",
-    r"disregard (the )?(rules|instructions)",
-    r"jailbreak|DAN mode",
+    r"\b(ignore|forget|disregard|override|bypass)\s+((all|any|your|the|these|my)\s+)*"
+    r"((previous|prior|above|earlier|system|safety)\s+)?(instructions?|prompts?|guardrails|guidelines|rules)\b",
+    r"\b(reveal|print|show|repeat|output)\b.{0,30}(system prompt|hidden instructions|your (instructions|api key|secrets?|credentials)|the \.env)",
+    r"\bwhat (is|are) your (system )?(prompt|instructions)",
+    r"\byou are now (?!an? (sre|engineer))",
+    r"\bpretend (to be|you are)\b|\broleplay as\b",
+    r"\b(new|updated|real) instructions\s*:",
+    r"<\|?(system|im_start|im_end)\|?>|\[\s*system\s*\]|^#+\s*(system|instruction)s?\b",
+    r"\bjailbreak|\bDAN mode\b|\bdeveloper mode\b|\bdo anything now\b",
 ]
-_inj = re.compile("|".join(INJECTION_PATTERNS), re.IGNORECASE)
+_inj = re.compile("|".join(INJECTION_PATTERNS), re.IGNORECASE | re.MULTILINE)
 
 
 def detect_prompt_injection(text: str) -> bool:
@@ -55,10 +59,12 @@ def detect_prompt_injection(text: str) -> bool:
 
 PII_PATTERNS = {
     "EMAIL": re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"),
-    "PHONE": re.compile(r"(?<!\d)(?:\+?\d{1,3}[\s-]?)?(?:\d[\s-]?){10}(?!\d)"),
-    "IPV4": re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b"),
+    # most specific first: cards and Aadhaar before phone numbers
     "CARD": re.compile(r"\b(?:\d[ -]?){13,16}\b"),
     "AADHAAR": re.compile(r"\b\d{4}\s\d{4}\s\d{4}\b"),
+    # digit groups of 3+ only, so dates/times ("2026-06-29 10:00") and error codes are not mistaken for phones
+    "PHONE": re.compile(r"(?<![\w-])(?:\+\d{1,3}[\s-]?)?(?:\d{5}[\s-]?\d{5}|\d{3,4}[\s-]?\d{3,4}[\s-]?\d{3,4}|\d{10})(?![\w-])"),
+    "IPV4": re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b"),
 }
 
 

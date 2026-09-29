@@ -1,23 +1,30 @@
 "use client";
 
-import { ArrowRight, BrainCircuit, FlaskConical, LineChart, MessagesSquare, Route, Search, Workflow } from "lucide-react";
+import { ArrowRight, BookCheck, BookPlus, BrainCircuit, FlaskConical, Gauge, LineChart, MessagesSquare, Route, Search, Ticket, Workflow } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import { Alert } from "@/components/ui";
 import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { SAMPLES } from "@/lib/samples";
 import type { Ready } from "@/lib/types";
 
 const SUPPORT = [
   { href: "/resolve", icon: Search, title: "Resolve", text: "Search past incidents and get a grounded, cited fix. Rate the answer." },
+  { href: "/tickets", icon: Ticket, title: "Tickets", text: "Your queue and your tier's queue: work, escalate one tier (L1 → L2 → L3) or resolve tickets with SLA timers." },
   { href: "/triage", icon: Route, title: "Triage", text: "Classify a new ticket: category, priority, owning team, SLA risk, ETA." },
-  { href: "/agents", icon: Workflow, title: "Escalate (L1 → L3)", text: "Hand an unresolved issue through L1 → L2 → L3 agents with a handoff packet." },
+  { href: "/agents", icon: Workflow, title: "Escalate (L1 → L3) simulation", text: "Watch the L1 → L2 → L3 agents hand an issue over via A2A, with RCA and a handoff packet." },
 ];
-const QUALITY = [
+const KNOWLEDGE = [
+  { href: "/kb/propose", icon: BookPlus, title: "Propose article", text: "Solved something new? Write it up - an admin reviews it before it is published." },
   { href: "/insights", icon: LineChart, title: "Insights", text: "Knowledge-base analytics and emerging / major-incident detection." },
+];
+const ADMIN = [
+  { href: "/admin", icon: Gauge, title: "Admin overview", text: "KPIs, major-incident alerts, pending approvals and recent activity." },
+  { href: "/admin/knowledge", icon: BookCheck, title: "Knowledge base", text: "Approve, edit or reject proposals (pre-checked by the curator agent), write articles, knowledge gaps." },
   { href: "/evaluation", icon: FlaskConical, title: "Evaluation", text: "Retrieval and resolution quality metrics on labelled queries." },
-  { href: "/feedback", icon: MessagesSquare, title: "Feedback", text: "Ratings, fix outcomes and knowledge gaps that drive improvement." },
+  { href: "/feedback", icon: MessagesSquare, title: "Feedback", text: "Ratings, fix outcomes and usage that drive improvement." },
 ];
 
 function Tile({ href, icon: Icon, title, text }: (typeof SUPPORT)[number]) {
@@ -35,6 +42,8 @@ function Tile({ href, icon: Icon, title, text }: (typeof SUPPORT)[number]) {
 
 export default function Home() {
   const router = useRouter();
+  const { user } = useAuth();
+  const second = user?.role === "admin" ? [...KNOWLEDGE, ...ADMIN] : KNOWLEDGE;
   const [q, setQ] = useState("");
   const [ready, setReady] = useState<Ready | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -88,8 +97,9 @@ export default function Home() {
           <div className="grid gap-3">{SUPPORT.map((p) => <Tile key={p.href} {...p} />)}</div>
         </div>
         <div>
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">Quality & improvement</h2>
-          <div className="grid gap-3">{QUALITY.map((p) => <Tile key={p.href} {...p} />)}</div>
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">
+            {user?.role === "admin" ? "Knowledge & administration" : "Knowledge"}</h2>
+          <div className="grid gap-3">{second.map((p) => <Tile key={p.href} {...p} />)}</div>
         </div>
       </div>
 

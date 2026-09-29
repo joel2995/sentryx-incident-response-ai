@@ -66,7 +66,7 @@ class SearchOptions(BaseModel):
 
 
 class SearchRequest(BaseModel):
-    query: str = Field(..., examples=["Users say the app freezes when updating records"])
+    query: str = Field(..., max_length=4000, examples=["Users say the app freezes when updating records"])
     filters: SearchFilters = SearchFilters()
     top_k: int = Field(5, ge=1, le=20)
     options: SearchOptions = SearchOptions()
@@ -178,10 +178,11 @@ class ResolveResponse(BaseModel):
     latency_ms: dict[str, float]
     warnings: list[str] = []
     query_log_id: int | None = None
+    guardrails: dict[str, Any] | None = None
 
 
 class TriageRequest(BaseModel):
-    text: str
+    text: str = Field(..., min_length=1, max_length=4000)
     environment: str | None = "Production"
     ci_type: str | None = None
     region: str | None = None
@@ -209,14 +210,14 @@ class TriageResponse(BaseModel):
 
 
 class AgentRunRequest(BaseModel):
-    text: str
+    text: str = Field(..., min_length=1, max_length=4000)
     environment: str | None = "Production"
     l1_attempt_failed: bool = Field(False, description="Simulate that the L1 fix did not work (forces handoff)")
     filters: SearchFilters = SearchFilters()
 
 
 class RCARequest(BaseModel):
-    text: str
+    text: str = Field(..., min_length=1, max_length=4000)
     filters: SearchFilters = SearchFilters()
     top_n: int = Field(20, ge=5, le=50)
 

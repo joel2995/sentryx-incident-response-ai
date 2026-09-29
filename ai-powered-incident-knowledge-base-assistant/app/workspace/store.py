@@ -30,6 +30,16 @@ CREATE TABLE IF NOT EXISTS kb_candidates (
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, actor TEXT, role TEXT, action TEXT, target TEXT, detail TEXT);
 """
+# indexes for the hot queries: queues by tier/status, "assigned to me", SLA scans, ticket timelines, review queue, audit
+INDEXES = """
+CREATE INDEX IF NOT EXISTS ix_tickets_queue ON tickets(support_tier, status);
+CREATE INDEX IF NOT EXISTS ix_tickets_assignee ON tickets(assignee, status);
+CREATE INDEX IF NOT EXISTS ix_tickets_sla ON tickets(status, sla_due_at);
+CREATE INDEX IF NOT EXISTS ix_events_ticket ON ticket_events(ticket_id, ts);
+CREATE INDEX IF NOT EXISTS ix_candidates_status ON kb_candidates(status, ts);
+CREATE INDEX IF NOT EXISTS ix_audit_ts ON audit(ts);
+CREATE INDEX IF NOT EXISTS ix_audit_actor ON audit(actor, action);
+"""
 TICKET_STATUSES = ("open", "in_progress", "escalated", "resolved", "closed")
 JSON_COLS = ("suggested_resolution", "similar_incidents", "handoff")
 
@@ -47,6 +57,8 @@ class WorkspaceStore:
             cols = {r["name"] for r in c.execute("PRAGMA table_info(users)")}
             if "tier" not in cols:  # migration for databases created before support tiers existed
                 c.execute("ALTER TABLE users ADD COLUMN tier TEXT")
+            c.executescript(INDEXES)
+            c.execute("PRAGMA journal_mode=WAL")  # readers never block the writer (API + background re-index)
 
     @contextmanager
     def _conn(self):

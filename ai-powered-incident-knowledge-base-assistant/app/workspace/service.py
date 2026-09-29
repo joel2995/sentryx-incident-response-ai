@@ -45,7 +45,9 @@ def find_duplicates(ws: WorkspaceStore, text: str) -> list[dict]:
 
 def create_ticket(ws: WorkspaceStore, actor: str, title: str, description: str, environment: str,
                   resolution: dict | None, similar_incidents: list[str] | None, actor_tier: str | None = None) -> dict:
+    from app.core.guardrails import mask_sensitive
     eng = get_engine()
+    title, description = mask_sensitive(title)[0], mask_sensitive(description)[0]  # tickets never store secrets / PII
     text = f"{title}. {description}".strip()
     tri = eng.triage_svc.triage(TriageRequest(text=text, environment=environment))
     if resolution is None:  # created directly (not from the Resolve page): attach a suggestion now
@@ -186,8 +188,9 @@ CURATOR_DUPLICATE_SIM = 0.86
 
 def curate(payload: dict) -> dict:
     """Knowledge-curator agent: reviews a proposed article before a human admin does.
-    Flags near-duplicates of existing KB incidents, missing substance and personal data."""
-    from app.core.security import redact_pii
+    Flags near-duplicates of existing KB incidents, missing substance, personal data, secrets and planted instructions."""
+    from app.core.guardrails import normalize, redact_secrets
+    from app.core.security import detect_prompt_injection, redact_pii
 
     eng = get_engine()
     # embed the proposal exactly like an indexed KB document, so the comparison is document-to-document
@@ -201,18 +204,25 @@ def curate(payload: dict) -> dict:
     similar = [{"incident_id": eng.df.at[int(i), "incident_id"], "title": eng.df.at[int(i), "incident_title"],
                 "root_cause": eng.df.at[int(i), "root_cause"], "similarity": round(float(sims[i]), 3)} for i in top]
     steps = [x for x in str(payload.get("resolution_steps", "")).split("|") if x.strip()]
-    pii = sorted({t for f in ("description", "resolution_notes", "resolution_steps") for t in redact_pii(str(payload.get(f, "")))[1]})
+    text_fields = [str(v) for k, v in payload.items() if not k.startswith("_") and isinstance(v, str)]
+    pii = sorted({t for v in text_fields for t in redact_pii(v)[1]})
+    secrets = sorted({t for v in text_fields for t in redact_secrets(v)[1]})
+    injection = any(detect_prompt_injection(normalize(v)) for v in text_fields)
     checks = [
         {"check": "at least 2 resolution steps", "passed": len(steps) >= 2},
         {"check": "root cause is specific (>= 4 words)", "passed": len(str(payload.get("root_cause", "")).split()) >= 4},
         {"check": "symptoms described (>= 8 words)", "passed": len(str(payload.get("description", "")).split()) >= 8},
         {"check": "no personal data (emails, phones, IPs)", "passed": not pii},
+        {"check": "no secrets (passwords, keys, tokens)", "passed": not secrets},
+        {"check": "no instruction-like text aimed at the AI", "passed": not injection},
         {"check": f"not a near-duplicate (similarity < {CURATOR_DUPLICATE_SIM})", "passed": similar[0]["similarity"] < CURATOR_DUPLICATE_SIM},
     ]
     passed = sum(c["passed"] for c in checks)
     return {"agent": "knowledge-curator", "similar_existing": similar, "duplicate_risk": similar[0]["similarity"] >= CURATOR_DUPLICATE_SIM,
-            "pii_found": pii, "checks": checks, "quality_score": round(passed / len(checks), 2),
-            "recommendation": "merge with existing article" if similar[0]["similarity"] >= CURATOR_DUPLICATE_SIM
+            "pii_found": pii, "secrets_found": secrets, "injection_suspected": injection,
+            "checks": checks, "quality_score": round(passed / len(checks), 2),
+            "recommendation": "reject - unsafe content" if (secrets or injection)
+            else "merge with existing article" if similar[0]["similarity"] >= CURATOR_DUPLICATE_SIM
             else "approve" if passed == len(checks) else "review carefully"}
 
 

@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.core.config import Settings
+from app.core.guardrails import egress_filter
 from app.core.logging import get_logger, log_event
 from app.core.metrics import LLM_CALLS, LLM_TOKENS
 from app.core.net import use_system_certificates
@@ -179,6 +180,7 @@ class OpenRouterClient:
                  models: list[str] | None = None, budget_s: float | None = None) -> LLMResult:
         """Raises LLMUnavailable if every LLM level failed (caller applies L3)."""
         t0 = time.perf_counter()
+        messages = egress_filter(messages)  # no secrets / personal data / planted instructions leave the service
         chain = models or [self.s.llm_primary_model, *self.s.fallback_models]
         max_tokens = max_tokens or self.s.llm_max_tokens
         key = hashlib.sha256(json.dumps([chain, messages, json_mode], sort_keys=True).encode()).hexdigest()

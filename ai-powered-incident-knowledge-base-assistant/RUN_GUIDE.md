@@ -158,7 +158,7 @@ Trains triage, resolution-time and SLA-risk models. Each run is logged to `stora
 ```bash
 pytest
 ```
-**Expect: 44 passed.** Tests never call the real LLM; they use a fake transport.
+**Expect: 75 passed.** Tests never call the real LLM; they use a fake transport.
 
 ### 4.8 Frontend dependencies
 ```bash
@@ -269,16 +269,58 @@ Results are written to `reports/eval_report.md` and shown on the admin **Evaluat
 ---
 
 ## 9. Docker (alternative)
-Requires Docker Desktop to be running.
-```bash
-docker compose up --build
-```
-The first build takes ~10–15 min: it runs the ETL, index and training inside the image. The API runs as a non-root user with a health check.
-- Next.js: http://localhost:3100
-- API: http://localhost:8000/docs
-- Streamlit: http://localhost:8501
+**What it is for.** Docker packages the application with everything it needs (Python 3.11, CPU-only PyTorch, the models, the built index) into *images*, so it runs the same on any machine or server with one command. It is **optional**: day-to-day you run the app directly (section 10). Docker is the deployment/demo route and shows the Linux/DevOps part of the syllabus.
 
-Stop it with `docker compose down`.
+| File | Purpose |
+|---|---|
+| `Dockerfile` | Backend image: Debian-slim + Python 3.11, CPU PyTorch, requirements; runs the ETL, builds the index and trains the models **at build time**; runs as the non-root user `appuser`; `HEALTHCHECK` on `/health` |
+| `web/Dockerfile` | Frontend image, two stages: `npm ci` + `next build` (standalone output), then a small Node 22 Alpine runtime as the non-root `node` user, with a health check |
+| `docker-compose.yml` | Starts 3 containers: **api** (port 8000), **web** (Next.js, 3100) and **ui** (Streamlit, 8501). web/ui wait until the api is healthy |
+| `.dockerignore`, `web/.dockerignore` | Keep secrets (`.env`), local databases, `node_modules`, `.next` and caches out of the images |
+
+Volumes: `kb-storage` (databases, index, models) and `kb-data` (admin-approved articles) survive `docker compose down` and rebuilds. The `.env` file is passed at runtime (`env_file`), never copied into an image.
+
+**Step 1 - is Docker installed?**
+```bash
+docker --version
+```
+```bash
+docker compose version
+```
+**Step 2 - is the Docker engine running?** Start **Docker Desktop** from the Start menu and wait for "Engine running", then:
+```bash
+docker info
+```
+(An error mentioning `dockerDesktopLinuxEngine` means Docker Desktop is not started.)
+
+**Step 3 - check the compose file** (works even without the engine):
+```bash
+docker compose config --services
+```
+Expect `api`, `ui`, `web`.
+
+**Step 4 - build and start** (stop your local uvicorn/npm first - they use the same ports 8000/3100). The first build takes ~10-15 min and downloads a few GB:
+```bash
+docker compose up --build -d
+```
+**Step 5 - verify**
+```bash
+docker compose ps
+```
+Expect three containers, with api and web **(healthy)**.
+```bash
+bash scripts/smoke_test.sh http://localhost:8000
+```
+Expect 10 passed. Then open http://localhost:3100 and sign in as usual (API docs: http://localhost:8000/docs, Streamlit: http://localhost:8501).
+```bash
+docker compose logs -f api
+```
+```bash
+docker compose exec api whoami
+```
+Expect `appuser` (not root).
+
+**Stop:** `docker compose down` (keeps data) or `docker compose down -v` (also deletes the volumes = a clean reset).
 
 ---
 

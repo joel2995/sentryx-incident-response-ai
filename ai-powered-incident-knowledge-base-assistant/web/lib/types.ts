@@ -91,6 +91,10 @@ export interface ResolveResponse {
   latency_ms: Record<string, number>;
   warnings: string[];
   query_log_id: number | null;
+  guardrails?: {
+    input: { blocked: boolean; reason: string | null; masked: string[]; checks: string[] };
+    output?: { unsafe_steps: { step: number; flags: string[] }[]; masked: string[] } | null;
+  } | null;
 }
 
 export interface Ready {
@@ -134,6 +138,8 @@ export interface Workflow {
   rca: { method?: string; n_similar?: number; hypotheses?: Hypothesis[]; problem_record?: Record<string, unknown> } | null;
   handoff_packet: Record<string, unknown> | null;
   a2a_trace: TraceMsg[];
+  evidence?: { incident_id: string; category: string; root_cause: string; score: number }[];
+  orchestrator?: { engine: string; path: string[]; checkpoints: number; thread_id: string };
 }
 
 export interface TicketEvent { id: number; ts: string; actor: string; kind: string; message: string; data: Record<string, unknown> }

@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 
+from app.core.guardrails import mask_sensitive, screen_input
 from app.core.metrics import FEEDBACK
 from app.core.security import rate_limiter, validate_query
 from app.engine import get_engine
@@ -21,6 +22,14 @@ from app.workspace.deps import get_principal, require_admin
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(get_principal), Depends(rate_limiter)])
 
 
+def guarded(text: str) -> str:
+    """Input guardrail for endpoints without a natural "refused" answer: block injection, mask secrets/PII."""
+    g = screen_input(validate_query(text))
+    if g.blocked:
+        raise HTTPException(400, f"Refused by input guardrail: {g.reason}")
+    return g.text
+
+
 @router.post("/search", response_model=SearchResponse, summary="Hybrid search over historical incidents")
 async def search(req: SearchRequest):
     q = validate_query(req.query)
@@ -37,19 +46,24 @@ async def resolve(req: ResolveRequest):
 
 @router.post("/triage", response_model=TriageResponse, summary="Classify, prioritise and route a new ticket")
 async def triage(req: TriageRequest):
-    req.text = validate_query(req.text)
+    req.text = guarded(req.text)
     return await run_in_threadpool(get_engine().triage_svc.triage, req)
 
 
 @router.post("/agents/run", summary="Multi-agent L1->L2->L3 workflow (A2A trace included)")
 async def agents_run(req: AgentRunRequest):
-    text = validate_query(req.text)
+    text = guarded(req.text)
     return await run_in_threadpool(get_engine().orchestrator.run, text, req.environment, req.l1_attempt_failed, req.filters)
+
+
+@router.get("/agents/graph", summary="The agent workflow graph (LangGraph nodes, conditional edges, Mermaid source)")
+async def agents_graph():
+    return get_engine().orchestrator.describe()
 
 
 @router.post("/rca", summary="Root-cause analysis over similar incidents")
 async def rca(req: RCARequest):
-    text = validate_query(req.text)
+    text = guarded(req.text)
     return await run_in_threadpool(get_engine().rca.analyse, text, req.filters, req.top_n)
 
 
@@ -61,7 +75,10 @@ async def feedback(req: FeedbackRequest):
     for iid in (req.incident_id, req.correct_incident_id):
         if iid and iid not in e.inc_to_rc:
             raise HTTPException(404, f"Unknown incident {iid}")
-    fid = e.feedback.add_feedback(**req.model_dump())
+    data = req.model_dump()
+    data["query"] = screen_input(req.query or "-").text  # the feedback log never stores secrets / PII either
+    data["comment"] = mask_sensitive(req.comment)[0] if req.comment else None
+    fid = e.feedback.add_feedback(**data)
     FEEDBACK.labels(req.rating or req.fix_worked or "comment").inc()
     return {"feedback_id": fid, "status": "recorded"}
 

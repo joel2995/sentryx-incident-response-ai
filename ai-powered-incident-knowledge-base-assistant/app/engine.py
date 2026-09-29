@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from app.core.config import Settings, get_settings
+from app.core.guardrails import mask_warning, screen_input, screen_output
 from app.core.logging import get_logger
 from app.feedback.store import FeedbackStore
 from app.llm.openrouter_client import LLMUnavailable, OpenRouterClient, parse_json
@@ -108,9 +109,15 @@ class Engine:
 
     # ------------------------------------------------------------------ use cases
     def search(self, query: str, filters: SearchFilters, top_k: int, options: SearchOptions, log_query: bool = True) -> SearchResponse:
+        g = screen_input(query, self.s.max_query_chars)
+        query = g.text
+        if g.blocked:
+            return SearchResponse(query=query, applied_filters={}, confidence=0.0, in_scope=False, results=[],
+                                  latency_ms={"total": 0.0}, warnings=[g.reason])
         rr = self.retriever.search(query, filters, top_k, options)
         resp = SearchResponse(query=query, applied_filters=rr.applied_filters, confidence=rr.confidence, in_scope=rr.in_scope,
-                              results=self.to_hits(rr), latency_ms=rr.latency_ms, warnings=rr.warnings)
+                              results=self.to_hits(rr), latency_ms=rr.latency_ms,
+                              warnings=rr.warnings + ([mask_warning(g.masked)] if g.masked else []))
         if log_query:
             self.feedback.log_query("search", query, rr.applied_filters, [h.incident_id for h in resp.results],
                                     rr.confidence, rr.in_scope, latency_ms=rr.latency_ms.get("total"))
@@ -121,6 +128,13 @@ class Engine:
                 log_endpoint: str | None = "resolve", use_llm: bool = True) -> ResolveResponse:
         """use_llm=False gives the instant extractive answer (used where latency matters more than prose)."""
         t0 = time.perf_counter()
+        g = screen_input(query, self.s.max_query_chars)  # input guardrail: everything below sees only the masked text
+        query = g.text
+        if g.blocked:
+            return ResolveResponse(query=query, in_scope=False, results=[], validation=None, fix_accuracy=None,
+                                   resolution=ResolutionSuggestion(summary=f"Refused by input guardrail: {g.reason}", escalate=False),
+                                   llm_meta=LLMMeta(mode="skipped", fallback_level=0), latency_ms={"total": 0.0},
+                                   warnings=[g.reason], guardrails={"input": g.as_dict()})
         rr = self.retriever.search(query, filters or SearchFilters(), top_k, options or SearchOptions())
         lat = dict(rr.latency_ms)
         if triage is None and include_triage and rr.hits:
@@ -128,7 +142,8 @@ class Engine:
             triage = self.triage_svc.triage(TriageRequest(text=query)).model_dump()
             lat["triage"] = round((time.perf_counter() - t) * 1000, 1)
         hits = self.to_hits(rr)
-        warnings = list(rr.warnings)
+        warnings = list(rr.warnings) + ([mask_warning(g.masked)] if g.masked else [])
+        out_guard = None
 
         if not rr.in_scope:
             sug = ResolutionSuggestion(summary="Insufficient evidence in the knowledge base - no sufficiently similar "
@@ -144,6 +159,9 @@ class Engine:
                 sug = self.resolution.extractive(rr.hits, root_cause_distribution(self.df, rr.hits), rr.confidence)
                 meta, context = LLMMeta(fallback_level=3, mode="extractive"), build_context(self.df, rr.hits)
             lat["generation"] = round((time.perf_counter() - t) * 1000, 1)
+            out_guard = screen_output(sug)  # output guardrail: mask, tag risky steps, force escalation
+            if out_guard["unsafe_steps"]:
+                warnings.append("Some steps are risky and marked REVIEW REQUIRED - get L2 review / change approval first.")
             validation = validate_rules(sug, {h.incident_id for h in hits})
             if validate_with_llm and self.llm.enabled and meta.mode == "llm":
                 t = time.perf_counter()
@@ -159,7 +177,7 @@ class Engine:
                                           rr.in_scope, meta.model_used, meta.fallback_level, meta.mode, meta.prompt_version, lat["total"])
         return ResolveResponse(query=query, in_scope=rr.in_scope, triage=triage, results=hits, resolution=sug,
                                validation=validation, fix_accuracy=fix, llm_meta=meta, latency_ms=lat, warnings=warnings,
-                               query_log_id=qid)
+                               query_log_id=qid, guardrails={"input": g.as_dict(), "output": out_guard})
 
     def validate_llm(self, query: str, resolve_output: dict) -> dict:
         """Used by the validator agent: re-validate a resolve output with the LLM judge."""

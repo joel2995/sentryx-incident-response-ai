@@ -6,6 +6,8 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from app.core.config import get_settings
+from app.core.guardrails import STATS as GUARDRAIL_STATS
+from app.core.guardrails import mask_sensitive
 from app.core.security import rate_limiter
 from app.engine import get_engine
 from app.workspace import service
@@ -132,7 +134,7 @@ async def get(tid: int, p: Principal = Depends(get_principal)):
 async def comment(tid: int, req: Comment, p: Principal = Depends(get_principal)):
     _ticket_or_404(tid, p)
     ws = get_workspace()
-    ws.add_event(tid, p.username, "comment", req.message)
+    ws.add_event(tid, p.username, "comment", mask_sensitive(req.message)[0])
     return ws.get_ticket(tid)
 
 
@@ -344,4 +346,11 @@ async def system():
                        "ood_threshold": s.ood_threshold, "rrf_k": s.rrf_k, "rerank_k": s.rerank_k,
                        "rate_limit_per_minute": s.rate_limit_per_minute, "jwt_ttl_minutes": s.jwt_ttl_minutes,
                        "openrouter_key_configured": bool(s.openrouter_api_key.get_secret_value())},
-            "model_metrics": e.models.metrics if e.models.ok else {}, "roles": list(ROLES)}
+            "model_metrics": e.models.metrics if e.models.ok else {}, "roles": list(ROLES),
+            "guardrails": {"layers": ["input: normalise, length, prompt-injection, secret + PII masking",
+                                      "context: planted instructions in KB articles neutralised",
+                                      "egress: nothing sent to OpenRouter carries secrets / PII",
+                                      "output: masking, risky steps tagged REVIEW REQUIRED + forced escalation",
+                                      "grounding: citation check, calibrated out-of-scope refusal, optional LLM judge",
+                                      "access: JWT roles, rate limit, login throttle, audit log"],
+                           "counters": GUARDRAIL_STATS.snapshot(), "max_query_chars": s.max_query_chars}}

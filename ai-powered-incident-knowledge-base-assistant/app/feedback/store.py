@@ -17,6 +17,9 @@ CREATE TABLE IF NOT EXISTS feedback (
   rating TEXT, fix_worked TEXT, correct_incident_id TEXT, comment TEXT);
 CREATE TABLE IF NOT EXISTS kb_drafts (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, query TEXT, draft TEXT, status TEXT DEFAULT 'pending_review');
+CREATE INDEX IF NOT EXISTS ix_query_log_ts ON query_log(ts);
+CREATE INDEX IF NOT EXISTS ix_feedback_incident ON feedback(incident_id);
+CREATE INDEX IF NOT EXISTS ix_feedback_query_log ON feedback(query_log_id);
 """
 FIX_SCORE = {"yes": 1.0, "partly": 0.3, "no": -1.0}
 
@@ -32,6 +35,7 @@ class FeedbackStore:
         self._boost_cache: tuple[float, dict] = (0.0, {})
         with self._conn() as c:
             c.executescript(SCHEMA)
+            c.execute("PRAGMA journal_mode=WAL")
 
     @contextmanager
     def _conn(self):

@@ -12,6 +12,7 @@ interface Sys {
   reindex: { state: string; finished: string | null; error: string | null; trigger: string | null };
   config: Record<string, unknown>;
   model_metrics: Record<string, unknown>;
+  guardrails?: { layers: string[]; counters: Record<string, number>; max_query_chars: number };
 }
 
 function SystemBody() {
@@ -59,6 +60,21 @@ function SystemBody() {
         <p className="mt-2 text-xs text-muted">Last job: {s.reindex.state}{s.reindex.finished ? ` at ${new Date(s.reindex.finished).toLocaleString()}` : ""}
           {s.reindex.trigger ? ` (${s.reindex.trigger})` : ""}{s.reindex.error ? ` - ${s.reindex.error}` : ""}</p>
       </Card>
+      {s.guardrails && (
+        <Card title="Guardrails">
+          <div className="grid gap-6 lg:grid-cols-2">
+            <ul className="space-y-1.5 text-sm text-ink-2">
+              {s.guardrails.layers.map((l) => <li key={l} className="flex gap-2"><StatusBadge level="good">on</StatusBadge><span>{l}</span></li>)}
+            </ul>
+            <div>
+              <p className="mb-2 text-xs text-muted">Triggers since the API started (max query length {s.guardrails.max_query_chars} characters)</p>
+              {Object.keys(s.guardrails.counters).length
+                ? <DataTable rows={Object.entries(s.guardrails.counters).sort().map(([event, count]) => ({ event: event.replaceAll("_", " "), count }))} />
+                : <p className="text-sm text-muted">No guardrail activity yet.</p>}
+            </div>
+          </div>
+        </Card>
+      )}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Configuration (no secrets)"><JsonView data={s.config} /></Card>
         <Card title="Model metrics (last training run)"><JsonView data={s.model_metrics} /></Card>

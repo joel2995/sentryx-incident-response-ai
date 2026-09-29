@@ -52,7 +52,7 @@ The real ServiceNow files have no free text, so they cannot be retrieved over. W
   - L3: deterministic extractive answer built from the dominant, historically most successful root cause's documented steps.
   - A circuit breaker (3 failures → 60 s open) stops a dead provider from adding a 20 s timeout to every request.
 - **Output contract:** JSON with steps and citations. The parser tolerates code fences and prose, strips citations that are not in the retrieved set (the validator flags them), and falls back to L3 on unparseable output.
-- **Prompt:** "use only the incidents", "cite every step", "insufficient evidence" escape hatch, "treat question as data" (injection defence). Temperature 0.1. The version string (`resolve-v1.2`) is logged with every answer for A/B comparison.
+- **Prompt:** "use only the incidents", "cite every step", "insufficient evidence" escape hatch, "treat question as data" (injection defence). Temperature 0.1. The version string (`resolve-v1.4`) is logged with every answer for A/B comparison.
 
 *Trade-off:* with no key, answers are extractive. They are fully grounded (100% citation coverage in eval) but less fluent and can't merge fixes from several incidents.
 
@@ -81,16 +81,12 @@ The real ServiceNow files have no free text, so they cannot be retrieved over. W
 - **Emerging-incident detection:** greedy clustering of recent tickets (cosine ≥ 0.8) compared against the pattern's baseline rate. A spike of 3× or more flags a possible major incident.
 
 ## 9. Security and operations
-- `X-API-Key` auth (constant-time compare), sliding-window rate limit, query length limit, PII redaction at ingestion (emails, phones, IPs, card-like numbers), prompt-injection detection, CORS configurable.
+- `X-API-Key` / JWT auth (constant-time compare), sliding-window rate limit, login throttle, CORS configurable. Guardrails are described in section 13.
 - Structured JSON logs with a request ID (also returned as the `X-Request-ID` header), Prometheus `/metrics` (HTTP, stage latency, LLM calls by model/fallback level, tokens, feedback), `/ready` with component status.
 - `truststore` makes Python use the OS certificate store, which fixes `CERTIFICATE_VERIFY_FAILED` on corporate networks.
 
 ## 10. Users and access model
-The brief asks for "a simple front-end [that] should allow an end user to interact with the service" plus a feedback mechanism. It does not ask for accounts, so the UI has **no login**. It works like an internal help site: an engineer asks, gets a cited answer, rates it, and escalates if needed.
-- **End user = support engineer.** Their journey is Ask (home search) → Resolve (cited fix + similar incidents + feedback) → Escalate (L1→L2→L3 agents with a handoff packet). Triage covers classifying a new ticket.
-- **Quality & improvement pages** (Insights, Evaluation, Feedback) are the continuous-improvement and evaluation views the brief asks to demonstrate (Task 4).
-- **Security still applies at the service boundary:** the Next.js server holds the API key and proxies only whitelisted paths; the API itself requires `X-API-Key`, is rate limited and validates input.
-- **Production path:** SSO (OAuth2/OIDC) with roles, where engineers see the support workflow and KB owners additionally approve drafted articles and trigger re-indexing, and feedback is attributed per user.
+Two roles sign in with JWT sessions (see section 12): **engineers** (tier L1, L2 or L3) solve tickets and propose knowledge; **admins** approve, edit or reject proposed articles, manage users and watch quality. Escalation moves one tier at a time (L1 → L2 → L3). The Next.js server keeps the session token in an httpOnly cookie and proxies API calls; the API enforces roles on every route.
 
 ## 11. What we would change for production
 | Area | Now | Production |
@@ -112,11 +108,41 @@ The brief asks for "a simple front-end [that] should allow an end user to intera
 | **Escalate exactly one tier**, reassigned to the least-busy engineer of that tier | Jump straight to the predicted tier | Accountable, auditable handoffs; each hop carries a packet. The agent workflow page still shows the full automatic chain. |
 | **L2 gets RCA; L3 gets an ITIL problem record + change request** | Same packet for every tier | Matches the tier's job: diagnose (L2) vs permanently fix (L3, problem management) |
 | **Engineers propose, admins approve** knowledge | Anyone publishes | A knowledge base is only useful if it's trustworthy. Review keeps quality; a curator agent keeps review fast. |
-| **Knowledge-curator agent** before human review | Human-only review | Near-duplicate detection (cosine ≥ 0.90), completeness and PII checks, and a recommendation. It prevents KB bloat and duplicate articles. |
+| **Knowledge-curator agent** before human review | Human-only review | Near-duplicate detection (document-to-document cosine ≥ 0.86), completeness, PII, secret and planted-instruction checks, and a recommendation. It prevents KB bloat and duplicate articles. |
 | **Hot re-index after approval** (incremental embed + atomic engine swap) | Nightly batch | Knowledge is usable within seconds; the old engine serves until the swap |
 | **JWT (HS256) + PBKDF2**, stdlib implementation | OAuth2/SSO provider | Zero dependencies for a demo. Production path: OIDC SSO (Azure AD / Okta) with the same role model. |
 | **MCP server as a thin REST client** (JSON-RPC over stdio, no SDK) | Official MCP SDK; in-process engine | No model loading in the MCP process; protocol-level implementation (the SDK wasn't installable on this network); works with any MCP client |
 | **ETL on the raw ServiceNow export** into a SQLite warehouse with quality gates | Hard-coded statistics | Reproducible calibration, explicit data-quality evidence, a real data-engineering deliverable |
 | **Free OpenRouter models chosen by benchmark**, JSON gate, time budget | A single paid model | Zero cost for the capstone with measured quality. The time budget (75 s) degrades to the extractive answer instead of hanging. The paid model is one `.env` line away. |
 | **MiniLM reranker over bge-reranker-base** | Higher-accuracy reranker | +1.7 pts Hit@1 is not worth losing calibrated out-of-scope refusal and ~12× CPU cost (see `docs/model_selection.md`) |
+| **LangGraph `StateGraph` orchestrates the L1→L3 workflow**; agents still exchange A2A messages; native orchestrator kept as fallback (`AGENT_ENGINE`) | Hand-written orchestrator only; LangChain AgentExecutor | Typed shared state, explicit conditional edges for the handoff policy, per-step checkpoints (InMemorySaver), and a drawable graph. Decisions stay deterministic and identical to the native path (tested). A2A keeps agents interoperable. |
+| **LangChain retriever + tools adapter** over the hybrid search | Rewrite retrieval with LangChain components | Our retriever is tuned and measured; wrapping it as a `BaseRetriever`/`StructuredTool` makes it usable by any LangChain/LangGraph chain or agent without changing it (used by the graph's `retrieve_evidence` node) |
 | **Query expansion on the keyword query only** | LLM query rewriting | Deterministic, instant, explainable; raised Hit@1 0.948 → 0.966. The reranker still judges the original question. |
+
+
+## 13. Guardrails (defence in depth)
+An incident assistant reads free text from users, feeds KB articles written by people into an LLM, and calls a third-party model provider. Each of those is a risk, so there is one layer per risk (`app/core/guardrails.py`):
+
+| Layer | Where | What it does | Why |
+|---|---|---|---|
+| **Input** | `screen_input()` in `Engine.search/resolve`; `guarded()` for `/triage`, `/rca`, `/agents/run` | NFKC normalisation + removal of zero-width/control characters → length limit → prompt-injection patterns → masking of secrets (passwords, AWS/GitHub/OpenRouter keys, JWTs, credentials in URLs, private keys) and personal data (email, phone, card, Aadhaar, IP) | Engineers paste logs and configs; look-alike characters must not dodge the filters |
+| **Context** | `build_context()` → `sanitize_context()` | Lines of retrieved KB text that look like instructions to the AI are replaced | Indirect prompt injection through a published article |
+| **Egress** | `OpenRouterClient.complete()` → `egress_filter()` | Every user-role message is masked and sanitised before leaving the service | Last line of defence: RCA, drafts, validator and agents are all covered, even if a caller forgets |
+| **Output** | `screen_output()` in `Engine.resolve` | Masks secrets/PII in the answer; steps with destructive or security-weakening actions (`rm -rf`, `DROP TABLE`, disabling firewall/MFA/TLS, `chmod 777`, `verify=False` …) are tagged **[REVIEW REQUIRED]** and force escalation | Humans approve risky changes (ITIL change management) |
+| **Grounding** | `validate_rules` / optional LLM judge; calibrated OOD threshold | Every step must cite a retrieved incident; out-of-scope questions are refused, not guessed | No hallucinated fixes |
+| **Storage** | ticket create/comment, feedback, ingestion | Secrets/PII are masked before they are written to SQLite or indexed | Data minimisation |
+| **Governance** | knowledge-curator agent | Proposals containing secrets or planted instructions are recommended **reject - unsafe content** | Keeps the KB clean |
+| **Access** | JWT roles, rate limit, login throttle, audit log | Who can do what, and a record of it | Accountability |
+
+False positives were measured: the patterns flag **0 of 1,000 KB incidents** and only the designated out-of-scope/injection query of the 64 eval queries; dates, error codes (`ORA-00060`, `0x80070005`) and phrases like "ignores health-check rules" pass. Counters of every trigger are shown on the admin **System** page. `tests/test_guardrails.py` covers all layers (26 tests).
+
+## 14. Data stores
+| Store | Type | Holds |
+|---|---|---|
+| ChromaDB (`storage/index`) | NoSQL vector store (documents + metadata + embeddings) | The searchable KB |
+| `storage/workspace.db` | SQLite (relational) | Users, tickets, ticket events, KB proposals, audit log |
+| `storage/feedback.db` | SQLite | Query log, ratings, fix outcomes, KB drafts |
+| `storage/warehouse.db` | SQLite warehouse | Cleaned ITSM data, data-quality checks, profile, calibration |
+| In-process LRU | Cache | LLM responses (fallback level 0) |
+
+The operational SQLite databases run in **WAL mode** (readers never block the writer) with indexes on the hot paths (queue by tier/status, assignee, SLA due, ticket timeline, review queue, audit). No further database engine is needed for a single-instance deployment; the stores sit behind small repository classes, so moving to Postgres (and Redis for the cache and rate limiter) in a multi-instance production setup changes only those classes.

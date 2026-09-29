@@ -12,8 +12,8 @@ from pathlib import Path
 import pandas as pd
 from pydantic import ValidationError
 
+from app.core.guardrails import mask_sensitive
 from app.core.logging import get_logger
-from app.core.security import redact_pii
 from app.schemas.models import IncidentRecord
 
 log = get_logger(__name__)
@@ -67,7 +67,7 @@ def load_kb(path, additions_path=None) -> IngestResult:
 
     pii_rows = 0
     for c in ("description", "resolution_notes"):
-        cleaned = df[c].map(redact_pii)
+        cleaned = df[c].map(mask_sensitive)  # personal data + secrets
         pii_rows += int(cleaned.map(lambda t: bool(t[1])).sum())
         df[c] = cleaned.map(lambda t: t[0])
 

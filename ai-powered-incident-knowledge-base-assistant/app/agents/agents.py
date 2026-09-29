@@ -12,6 +12,7 @@ import uuid
 from datetime import datetime, timezone
 
 from app.agents.a2a import A2AAgent, A2ABus, AgentCard, Skill
+from app.core.config import get_settings
 from app.schemas.models import SearchFilters, TriageRequest
 
 
@@ -142,12 +143,34 @@ class Orchestrator:
             self.bus.register(a)
         self.card = _card("incident-commander", "Orchestrates triage, resolution, validation, RCA and L1-L3 handoff",
                           [("run_workflow", "End-to-end incident workflow with tiered handoff")])
+        self.graph = None
+        if get_settings().agent_engine == "langgraph":
+            try:  # LangGraph compiles the same policy as a StateGraph; the native path below stays as the fallback
+                from app.agents.graph import build_incident_graph
+                self.graph = build_incident_graph(self)
+            except ImportError:
+                self.graph = None
 
     def cards(self) -> list[dict]:
         return [self.card.model_dump()] + [a.card.model_dump() for a in self.bus.agents.values()]
 
     def run(self, text: str, environment: str | None = "Production", l1_attempt_failed: bool = False,
             filters: SearchFilters | None = None, llm_validation: bool = True) -> dict:
+        if self.graph is not None:
+            from app.agents.graph import run_graph
+            return run_graph(self.graph, text, environment, l1_attempt_failed,
+                             (filters or SearchFilters()).model_dump(mode="json", exclude_none=True), llm_validation)
+        return self._run_native(text, environment, l1_attempt_failed, filters, llm_validation)
+
+    def describe(self) -> dict:
+        if self.graph is not None:
+            from app.agents.graph import graph_description
+            return graph_description(self.graph)
+        return {"engine": "native", "nodes": ["triage", "resolve", "validate", "l1_decide", "rca", "l2_decide", "l3_problem_record"],
+                "edges": [], "mermaid": ""}
+
+    def _run_native(self, text: str, environment: str | None, l1_attempt_failed: bool,
+                    filters: SearchFilters | None, llm_validation: bool) -> dict:
         session, trace, timeline = f"sess-{uuid.uuid4().hex[:8]}", [], []
         send = lambda frm, to, skill, data: self.bus.send(trace, session, frm, to, skill, data)  # noqa: E731
         fdict = (filters or SearchFilters()).model_dump(mode="json", exclude_none=True)
@@ -184,7 +207,8 @@ class Orchestrator:
 
         return {"session_id": session, "final_tier": final_tier, "timeline": timeline, "triage": tri,
                 "resolution": res, "l1_decision": l1, "l2_decision": l2, "l3_decision": l3, "rca": rca,
-                "handoff_packet": packet, "a2a_trace": trace}
+                "handoff_packet": packet, "a2a_trace": trace, "evidence": [],
+                "orchestrator": {"engine": "native", "path": [t["stage"] for t in timeline], "checkpoints": 0, "thread_id": session}}
 
     @staticmethod
     def _handoff_packet(text, tri, res, decision, rca, frm, to) -> dict:

@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     llm_circuit_failures: int = 3
     llm_circuit_cooldown_s: int = 60
 
+    # ---- Agents: "langgraph" (StateGraph orchestration) or "native" (plain-Python orchestrator, same decisions)
+    agent_engine: str = "langgraph"
+
     # ---- Retrieval
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_fallback_model: str = "sentence-transformers/all-MiniLM-L6-v2"

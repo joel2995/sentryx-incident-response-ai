@@ -1,6 +1,17 @@
+# secrets and local state never go into the image
 .env
 .venv
 storage
-__pycache__
-.git
+*.db
 *.log
+# the web app has its own image (web/Dockerfile); keep ~1 GB of node_modules/.next out of the API build context
+web
+node_modules
+.next
+# caches and tooling
+__pycache__
+.pytest_cache
+.ruff_cache
+.git
+.github
+.claude
