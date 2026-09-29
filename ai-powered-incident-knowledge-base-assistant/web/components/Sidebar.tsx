@@ -65,7 +65,7 @@ export default function Sidebar() {
     <nav className="flex h-full flex-col p-3">
       <Link href="/" className="mb-3 flex items-center gap-2.5 px-3 pt-2">
         <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-white"><BrainCircuit size={18} /></span>
-        <span className="text-sm font-semibold leading-tight text-ink">Incident KB<br /><span className="font-normal text-ink-2">Assistant</span></span>
+        <span className="text-sm font-semibold leading-tight text-ink">ResolveX<br /><span className="font-normal text-ink-2">Incident resolution</span></span>
       </Link>
       <button onClick={() => window.dispatchEvent(new Event("open-command-palette"))}
         className="mx-1 mb-2 flex items-center justify-between rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-muted hover:text-ink">
@@ -107,7 +107,7 @@ export default function Sidebar() {
   return (
     <>
       <div className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-sidebar px-4 py-3 lg:hidden">
-        <span className="text-sm font-semibold text-ink">Incident KB Assistant</span>
+        <span className="text-sm font-semibold text-ink">ResolveX</span>
         <button onClick={() => setOpen(!open)} aria-label="Toggle navigation" className="rounded-md p-1.5 text-ink hover:bg-surface-2">
           {open ? <X size={20} /> : <Menu size={20} />}
         </button>

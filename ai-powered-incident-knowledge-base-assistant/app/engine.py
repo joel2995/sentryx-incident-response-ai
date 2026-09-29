@@ -64,7 +64,7 @@ class Engine:
         self.bm25 = BM25Index.load(p["bm25"])
         self.store = VectorStore(self.emb, self.df["incident_id"].tolist(), self.s.vector_backend, p["chroma"])
         self.reranker = reuse.reranker if reuse else Reranker(self.s.reranker_model, self.s.use_reranker if use_reranker is None else use_reranker)
-        self.feedback = reuse.feedback if reuse else FeedbackStore(self.s.feedback_db)
+        self.feedback = reuse.feedback if reuse else FeedbackStore(self.s.database_url)
         self.retriever = HybridRetriever(self.s, self.df, self.bm25, self.embedder, self.store, self.reranker,
                                          boost_fn=self.feedback.incident_boosts)
         if not (self.s.models_dir / "triage_category.joblib").exists():

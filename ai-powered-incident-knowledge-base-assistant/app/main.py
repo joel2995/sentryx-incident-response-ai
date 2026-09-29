@@ -8,10 +8,11 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
-from app.api import a2a, assistant, v1, workspace
+from app.api import a2a, rex, v1, workspace
 from app.core.config import get_settings
 from app.core.logging import get_logger, log_event, request_id_var, setup_logging
 from app.core.metrics import CONTENT_TYPE_LATEST, LATENCY, REQUESTS, generate_latest
+from app.db.schema import init_database
 from app.engine import get_engine
 from app.events import get_bus
 from app.events.log_handler import install as install_log_shipping
@@ -28,6 +29,7 @@ log = get_logger("app")
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    await run_in_threadpool(init_database, settings)  # ORM schema + legacy import + Alembic stamp (DATABASE_URL)
     await run_in_threadpool(get_engine)  # load indexes + models once at startup
     get_workspace()                       # create operational DB + seed demo accounts
     get_bus()                             # connect the event producer (Kafka, or the local event log)
@@ -36,9 +38,9 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="AI-Powered Incident Knowledge Base Assistant",
+    title="ResolveX - AI-Powered Incident Knowledge Base Assistant",
     version="1.0.0",
-    description="Hybrid retrieval + grounded LLM resolution + triage + multi-agent (A2A) L1-L3 workflow.",
+    description="Hybrid retrieval, grounded answers with an ML fallback, triage, L1-L3 escalation with A2A agents, and Rex.",
     lifespan=lifespan,
 )
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
@@ -83,7 +85,7 @@ async def metrics():
 
 
 app.include_router(v1.router)
-app.include_router(assistant.router)
+app.include_router(rex.router)
 app.include_router(a2a.public)
 app.include_router(a2a.router)
 app.include_router(workspace.auth)

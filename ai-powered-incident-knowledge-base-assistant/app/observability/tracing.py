@@ -82,7 +82,9 @@ def traceable(run_type: str = "chain", name: str | None = None,
     """langsmith.traceable with masking; a transparent no-op when langsmith is missing."""
     if not AVAILABLE:
         return lambda f: f
-    return _ls_traceable(run_type=run_type, name=name, process_inputs=_inputs, process_outputs=process_outputs or _outputs)
+    fn = process_outputs or _outputs
+    safe = lambda r: fn(r) if r is not None else {}  # noqa: E731 - a failed call (exception) has no output to summarise
+    return _ls_traceable(run_type=run_type, name=name, process_inputs=_inputs, process_outputs=safe)
 
 
 def current_trace_id() -> str | None:

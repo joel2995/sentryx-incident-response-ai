@@ -1,5 +1,5 @@
 import CommandPalette from "@/components/CommandPalette";
-import Copilot from "@/components/Copilot";
+import Rex from "@/components/Rex";
 import Sidebar from "@/components/Sidebar";
 import { AuthProvider } from "@/lib/auth";
 
@@ -13,7 +13,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         </main>
       </div>
       <CommandPalette />
-      <Copilot />
+      <Rex />
     </AuthProvider>
   );
 }

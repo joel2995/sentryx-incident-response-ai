@@ -40,7 +40,7 @@ def get_workspace() -> WorkspaceStore:
         with _lock:
             if _ws is None:
                 s = get_settings()
-                ws = WorkspaceStore(s.workspace_db)
+                ws = WorkspaceStore(s.database_url)
                 ws.ensure_user(s.demo_admin_username, s.demo_admin_password.get_secret_value(), "admin", "KB Admin", "Knowledge Management")
                 pw = s.demo_engineer_password.get_secret_value()
                 ws.ensure_user("l1.engineer", pw, "engineer", "L1 Service Desk Engineer", "Service Desk (L1)", "L1")

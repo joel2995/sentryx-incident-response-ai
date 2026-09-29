@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # ---- Agents: "langgraph" (StateGraph orchestration) or "native" (plain-Python orchestrator, same decisions)
     agent_engine: str = "langgraph"
 
+    # ---- Operational database (SQLAlchemy URL). Empty = SQLite file storage/workspace.db
+    database_url_override: str = Field("", validation_alias="DATABASE_URL")
+
     # ---- Event streaming: "file" = local append-only event log (default, no broker needed), "kafka", "off"
     event_bus: str = "file"
     kafka_bootstrap_servers: str = "localhost:9092"
@@ -94,6 +97,12 @@ class Settings(BaseSettings):
     @property
     def models_dir(self) -> Path:
         return self.storage_dir / "models"
+
+    @property
+    def database_url(self) -> str:
+        """Operational database (users, tickets, knowledge approvals, audit, Rex conversations, feedback).
+        Default: SQLite file. Production: e.g. postgresql+psycopg://user:pass@host/resolvex (DATABASE_URL)."""
+        return self.database_url_override or f"sqlite:///{(self.storage_dir / 'workspace.db').as_posix()}"
 
     @property
     def feedback_db(self) -> Path:

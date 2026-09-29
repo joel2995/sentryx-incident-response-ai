@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowUpRight, BookPlus, Check, Copy, Search, SlidersHorizontal, ThumbsDown, ThumbsUp, TicketPlus } from "lucide-react";
+import { ArrowUpRight, BookPlus, Bot, Check, Copy, Search, SlidersHorizontal, ThumbsDown, ThumbsUp, TicketPlus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Alert, Button, Card, Chip, Expander, Meter, MultiSelect, PageHeader, Select, StatusBadge, Toggle, useToast } from "@/components/ui";
+import { openRex } from "@/components/Rex";
 import { api, CATEGORIES, ENVIRONMENTS, PRIORITIES, REGIONS } from "@/lib/api";
 import { SAMPLES } from "@/lib/samples";
 import type { IncidentHit, ResolveResponse } from "@/lib/types";
@@ -190,6 +191,7 @@ export default function ResolvePage() {
                     {r.in_scope ? (
                       <>
                         <Button onClick={createTicket} loading={creating}><TicketPlus size={15} /> Create ticket with this fix</Button>
+                        <Button variant="secondary" onClick={() => openRex(r.query)}><Bot size={15} /> Troubleshoot with Rex</Button>
                         <Button variant="secondary" onClick={copyMarkdown}><Copy size={15} /> Copy as Markdown</Button>
                         <Link href={`/agents?q=${encodeURIComponent(r.query)}`}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm font-medium text-ink hover:bg-surface-2">

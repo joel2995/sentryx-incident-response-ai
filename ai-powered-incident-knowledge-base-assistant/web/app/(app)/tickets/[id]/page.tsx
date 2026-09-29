@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Button, Card, Chip, JsonView, Meter, PriorityBadge, Select, SlaTimer, Spinner, StatusPill, Toggle, useToast } from "@/components/ui";
+import RexTicketPanel from "@/components/RexTicketPanel";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type { Ticket } from "@/lib/types";
@@ -153,6 +154,8 @@ export default function TicketDetail() {
               <p className="mt-2 text-xs text-muted">Suggested KB fix worked: {t.fix_worked}</p>
             </Card>
           )}
+
+          <RexTicketPanel ticketId={Number(id)} onChanged={load} />
 
           <Card title="Suggested resolution (knowledge base)">
             {!r ? <p className="text-sm text-muted">No suggestion attached.</p> : (

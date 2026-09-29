@@ -1,10 +1,14 @@
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+# Tests never touch the real operational database: point DATABASE_URL at a throwaway SQLite file before settings load.
+os.environ["DATABASE_URL"] = f"sqlite:///{Path(tempfile.mkdtemp(prefix='resolvex-tests-')).as_posix()}/ops.db"
 
 from app.core.config import get_settings  # noqa: E402
 from app.feedback.store import FeedbackStore  # noqa: E402

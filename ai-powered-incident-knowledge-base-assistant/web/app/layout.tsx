@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Incident KB Assistant",
+  title: "ResolveX - AI incident resolution",
   description: "AI-powered incident knowledge base: hybrid retrieval, grounded resolutions, triage, L1-L3 agents and ITSM workflow",
 };
 

@@ -1,12 +1,13 @@
 "use client";
 
-import { BookCheck, BrainCircuit, Loader2, ShieldCheck, Sparkles, Workflow } from "lucide-react";
+import { BookCheck, Bot, BrainCircuit, Loader2, ShieldCheck, Sparkles, Workflow } from "lucide-react";
 import { FormEvent, useState } from "react";
 
 const POINTS = [
   { icon: Sparkles, title: "Grounded answers", text: "Hybrid search over past incidents, with every fix step cited to a real ticket." },
   { icon: Workflow, title: "L1 → L2 → L3 agents", text: "Auto-triage, SLA prediction, root-cause analysis and a ready handoff packet." },
   { icon: BookCheck, title: "Self-learning knowledge base", text: "Resolved tickets become new KB articles after admin review." },
+  { icon: Bot, title: "Rex, your troubleshooter", text: "Asks the right question, guides the fix step by step and hands over to the next tier with everything tried." },
   { icon: ShieldCheck, title: "Enterprise controls", text: "Role-based access, audit trail, PII redaction, LLM fallback chain." },
 ];
 
@@ -38,7 +39,7 @@ export default function LoginPage() {
       <section className="hidden flex-col justify-between bg-sidebar p-12 lg:flex">
         <div className="flex items-center gap-3">
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent text-white"><BrainCircuit size={22} /></span>
-          <span className="text-lg font-semibold text-ink">Incident KB Assistant</span>
+          <span className="text-lg font-semibold text-ink">ResolveX</span>
         </div>
         <div>
           <h1 className="max-w-md text-3xl font-semibold leading-tight tracking-tight text-ink">
@@ -53,14 +54,14 @@ export default function LoginPage() {
             ))}
           </ul>
         </div>
-        <p className="text-xs text-muted">Prodapt capstone · AI-Powered Incident Knowledge Base Assistant</p>
+        <p className="text-xs text-muted">ResolveX · AI-Powered Incident Knowledge Base Assistant · Prodapt capstone</p>
       </section>
 
       <section className="flex items-center justify-center px-6 py-12">
         <form onSubmit={submit} className="w-full max-w-sm">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-white"><BrainCircuit size={20} /></span>
-            <span className="font-semibold text-ink">Incident KB Assistant</span>
+            <span className="font-semibold text-ink">ResolveX</span>
           </div>
           <h2 className="text-2xl font-semibold tracking-tight text-ink">Sign in</h2>
           <p className="mt-1 text-sm text-ink-2">IT support engineers and knowledge-base admins.</p>

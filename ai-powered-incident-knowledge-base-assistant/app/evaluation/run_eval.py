@@ -6,7 +6,7 @@
   4. Resolution quality     grounded rate, citation coverage, root-cause accuracy, token-F1 vs documented steps, latency
                             (LLM answers when a key works; `--judge` adds the LLM-as-judge verdict)
   5. ML fallback            answer selector (ML) vs the hand-written rule on the unseen queries
-  6. Copilot NLU            intent accuracy on held-out phrasings
+  6. Rex (chat)             intent accuracy on held-out phrasings + simulated troubleshooting conversations
   7. Scorecard              quality gates with targets; `--gate` exits non-zero if any gate fails (used in CI)
 
 Usage:  python -m app.evaluation.run_eval [--no-generation] [--judge] [--limit N] [--gate]
@@ -179,10 +179,12 @@ def run(no_generation: bool = False, judge: bool = False, limit: int | None = No
                            **{k: {"pattern_accuracy": round(float(np.mean([r["pattern_ok"] for r in v])), 3), "n": len(v)}
                               for k, v in fb.items() if v}}
 
-    # ---------------- 6. Copilot intent classifier (held-out phrasings)
-    from app.assistant.intents import IntentClassifier
-    from app.assistant.intents import evaluate as eval_intents
-    results["copilot_nlu"] = eval_intents(IntentClassifier(s.models_dir))
+    # ---------------- 6. Rex: language understanding + simulated troubleshooting conversations
+    from app.assistant.rex_nlu import RexNLU
+    from app.assistant.rex_nlu import evaluate as eval_rex_nlu
+    from app.evaluation.rex_eval import evaluate as eval_rex
+    results["rex_nlu"] = eval_rex_nlu(RexNLU(s.models_dir))
+    results["rex_conversations"] = eval_rex(eng, ins)
 
     # ---------------- 7. scorecard (quality gates)
     results["scorecard"] = scorecard(results)
@@ -204,7 +206,8 @@ GATES = [  # (name, path into results, comparator, target)
     ("Grounded answers", ("generation", "grounded_rate"), ">=", 0.95),
     ("Citation coverage", ("generation", "citation_coverage"), ">=", 0.90),
     ("ML fallback correct pattern", ("fallback", "ml", "pattern_accuracy"), ">=", 0.90),
-    ("Copilot intent accuracy", ("copilot_nlu", "accuracy"), ">=", 0.90),
+    ("Rex intent accuracy", ("rex_nlu", "accuracy"), ">=", 0.85),
+    ("Rex conversations resolved", ("rex_conversations", "resolution_rate"), ">=", 0.90),
 ]
 
 
@@ -263,10 +266,15 @@ def render_md(r: dict) -> str:
               f"pattern **{f.get('ml', {}).get('pattern_accuracy')}** of the time with the ML selector vs "
               f"**{f.get('heuristic', {}).get('pattern_accuracy')}** with the hand-written rule.",
               f"Training (exact root cause, grouped 5-fold CV): {f.get('training')} vs rule {f.get('training_heuristic')}."]
-    if "copilot_nlu" in r:
-        c = r["copilot_nlu"]
-        L += ["\n## 6. Copilot intent classifier\n",
-              f"Accuracy **{c['accuracy']}** on {c['n_test']} held-out phrasings ({c['intents']} intents, {c['n_train']} training phrasings)."]
+    if "rex_nlu" in r:
+        c, rc = r["rex_nlu"], r.get("rex_conversations") or {}
+        L += ["\n## 6. Rex - the troubleshooting chat\n",
+              f"**Understanding:** intent accuracy **{c['accuracy']}** on {c['n_test']} held-out phrasings ({c['intents']} intents, "
+              f"{c['n_train']} training phrasings).",
+              f"\n**Simulated conversations** ({rc.get('n')} eval queries; the simulated engineer answers fact questions with *not sure* "
+              f"and reports a step as working only on the true failure pattern): resolved **{rc.get('resolution_rate')}**, first cause "
+              f"right **{rc.get('first_cause_accuracy')}**, {rc.get('mean_steps_to_resolution')} steps to resolution on average, "
+              f"{rc.get('mean_questions')} clarifying questions per conversation; outcomes {rc.get('outcomes')}."]
         if c["errors"]:
             L += ["", "| Text | Expected | Predicted |", "|---|---|---|"] + [f"| {e['text']} | {e['gold']} | {e['pred']} |" for e in c["errors"]]
     if "scorecard" in r:

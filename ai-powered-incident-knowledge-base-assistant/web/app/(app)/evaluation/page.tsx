@@ -17,8 +17,10 @@ interface Eval {
   generation?: Record<string, unknown>;
   fallback?: { selector: string; training?: Record<string, number>; training_heuristic?: number;
     ml?: { pattern_accuracy: number; n: number }; heuristic?: { pattern_accuracy: number; n: number } };
-  copilot_nlu?: { accuracy: number; n_test: number; n_train: number; intents: number; per_intent: Record<string, number>;
+  rex_nlu?: { accuracy: number; n_test: number; n_train: number; intents: number; per_intent: Record<string, number>;
     errors: { text: string; gold: string; pred: string }[] };
+  rex_conversations?: { n: number; resolution_rate: number; first_cause_accuracy: number; mean_steps_to_resolution: number | null;
+    mean_questions: number; asked_any_question_rate: number; outcomes: Record<string, number> };
   scorecard?: { passed: number; total: number; all_passed: boolean;
     gates: { gate: string; value: number | null; target: string; passed: boolean | null }[] };
 }
@@ -77,7 +79,7 @@ function EvaluationBody() {
         </>
       )}
 
-      {(r.fallback || r.copilot_nlu) && (
+      {(r.fallback || r.rex_nlu) && (
         <div className="mt-8 grid gap-6 lg:grid-cols-2">
           {r.fallback && (
             <Card title="ML fallback (no LLM available)">
@@ -89,13 +91,19 @@ function EvaluationBody() {
                 {" "}{Object.entries(r.fallback.training).map(([k, v]) => `${k.replace("_", " ")} ${v}`).join(" · ")} vs rule {r.fallback.training_heuristic}</p>}
             </Card>
           )}
-          {r.copilot_nlu && (
-            <Card title="Copilot intent classifier">
-              <p className="mb-3 text-sm text-ink">Accuracy <b>{(r.copilot_nlu.accuracy * 100).toFixed(1)}%</b> on {r.copilot_nlu.n_test} held-out phrasings
-                ({r.copilot_nlu.intents} intents, {r.copilot_nlu.n_train} training phrasings).</p>
-              <HBarChart data={Object.entries(r.copilot_nlu.per_intent).map(([label, value]) => ({ label: label.replace("_", " "), value }))}
+          {r.rex_nlu && (
+            <Card title="Rex - the troubleshooting chat">
+              {r.rex_conversations && (
+                <div className="mb-4 grid grid-cols-2 gap-3">
+                  <Metric label="Conversations resolved" value={`${Math.round(r.rex_conversations.resolution_rate * 100)}%`} sub={`${r.rex_conversations.n} simulated conversations`} />
+                  <Metric label="First cause right" value={`${Math.round(r.rex_conversations.first_cause_accuracy * 100)}%`} sub={`${r.rex_conversations.mean_steps_to_resolution ?? "-"} steps to the fix on average`} />
+                </div>
+              )}
+              <p className="mb-3 text-sm text-ink">Understanding: <b>{(r.rex_nlu.accuracy * 100).toFixed(1)}%</b> intent accuracy on {r.rex_nlu.n_test} held-out
+                phrasings ({r.rex_nlu.intents} intents). Clarifying questions asked in {Math.round((r.rex_conversations?.asked_any_question_rate ?? 0) * 100)}% of conversations.</p>
+              <HBarChart data={Object.entries(r.rex_nlu.per_intent).map(([label, value]) => ({ label: label.replace("_", " "), value }))}
                 format={(v) => `${Math.round(v * 100)}%`} />
-              {r.copilot_nlu.errors.length > 0 && <div className="mt-3"><DataTable rows={r.copilot_nlu.errors} /></div>}
+              {r.rex_nlu.errors.length > 0 && <div className="mt-3"><DataTable rows={r.rex_nlu.errors} /></div>}
             </Card>
           )}
         </div>
