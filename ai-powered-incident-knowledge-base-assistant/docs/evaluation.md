@@ -12,7 +12,7 @@ CI runs the same command with `--gate` (LLM offline, so no quota is used). The b
 - 8 keyword/error-code queries (`ORA-00060 deadlock`, `x509 certificate has expired`, …);
 - 6 out-of-scope queries, including a prompt injection, which must be refused.
 
-The relevance label is the expected failure pattern (~20 relevant incidents each). The Copilot's intent classifier has its own held-out set of 30 phrasings (`app/assistant/intents.py → TEST`).
+The relevance label is the expected failure pattern (~20 relevant incidents each). Rex's intent classifier has its own held-out set of 25 phrasings (`app/assistant/rex_nlu.py → TEST`), and Rex conversations are simulated for the 58 in-scope queries (`app/evaluation/rex_eval.py`).
 
 ## What is measured
 | # | Layer | Metrics | Why |
@@ -22,8 +22,8 @@ The relevance label is the expected failure pattern (~20 relevant incidents each
 | 3 | Triage | Accuracy on unseen queries (+ training hold-out, P1/P2 recall) | Hold-out alone is optimistic on synthetic text |
 | 4 | Resolution | Grounded rate, citation coverage, invalid citations, safety flags, root-cause top-1, token-F1 vs documented steps, fix accuracy, optional LLM-judge pass rate, latency | Faithfulness first, then usefulness |
 | 5 | ML fallback | Correct-pattern rate of the served fix: ML selector vs the hand-written rule (plus training CV) | Proves the level-3 fallback is worth its model |
-| 6 | Copilot NLU | Intent accuracy on held-out phrasings, per intent, with errors listed | The chatbot routes correctly |
-| 7 | Scorecard | 10 quality gates with targets (below) | One pass/fail view; CI enforcement |
+| 6 | Rex | Intent accuracy on held-out phrasings; simulated conversations: resolved rate, first cause right, steps to fix, share with clarifying questions | The chatbot understands replies and actually leads to the fix |
+| 7 | Scorecard | 11 quality gates with targets (below) | One pass/fail view; CI enforcement |
 
 ## Results (latest run, CPU laptop, LLM offline, so level 3 answers)
 | Config | Hit@1 | Hit@5 | MRR@10 | nDCG@10 | p95 ms |
@@ -37,12 +37,13 @@ The relevance label is the expected failure pattern (~20 relevant incidents each
 | Gate | Value | Target |
 |---|---|---|
 | Retrieval Hit@1 / Hit@5 | 0.966 / 1.000 | ≥ 0.90 / ≥ 0.95 |
-| Retrieval p95 latency | 422 ms | ≤ 1500 ms |
+| Retrieval p95 latency | 410 ms | ≤ 1500 ms |
 | Out-of-scope refusal / false refusal | 1.00 / 0.00 | ≥ 0.95 / ≤ 0.05 |
 | Triage category accuracy (unseen) | 0.914 | ≥ 0.80 |
 | Grounded answers / citation coverage | 1.00 / 1.00 | ≥ 0.95 / ≥ 0.90 |
 | ML fallback correct pattern | 0.983 (rule: 0.897) | ≥ 0.90 |
-| Copilot intent accuracy | 0.967 | ≥ 0.90 |
+| Rex intent accuracy | 0.92 | ≥ 0.85 |
+| Rex conversations resolved | 1.00 (first cause right 0.983, 1.07 steps) | ≥ 0.90 |
 
 Other results from the same run:
 - Root-cause top-1 is 96.6%.

@@ -29,11 +29,17 @@ Interactive OpenAPI docs are at `http://localhost:8000/docs`.
 | POST | `/api/v1/knowledge-gaps/draft?query=` | admin | AI-drafted KB article for review |
 | GET | `/api/v1/evaluation` | admin | Latest `reports/eval_results.json` (incl. scorecard) |
 
-## Copilot (`/api/v1/assistant`)
+## Rex troubleshooter (`/api/v1/rex`, signed-in users)
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| POST | `/api/v1/assistant/chat` | `{message, thread_id}` | `{reply (markdown), intent, confidence, alternatives, actions [{label, href}], suggestions, memory}`. Role-scoped |
-| GET | `/api/v1/assistant/suggestions` | – | Starter prompts for the caller's role |
+| POST | `/api/v1/rex/conversations` | `{message?}` | New conversation view (below); with a message Rex diagnoses immediately |
+| GET | `/api/v1/rex/conversations` | – | The caller's recent conversations |
+| GET | `/api/v1/rex/conversations/{id}` | – | Conversation view (owner, admin, or anyone working its ticket) |
+| POST | `/api/v1/rex/conversations/{id}/turn` | `{text?, action?, value?}`; `action` ∈ `answer, worked, failed, skip, escalate, resolve_ticket, article, problem_record, summary, restart` | Updated view |
+| GET | `/api/v1/rex/tickets/{ticket_id}` | – | The ticket's conversation (created if missing) with a tier-aware catch-up for the caller |
+| GET | `/api/v1/rex/gaps` | admin | Unresolved / stuck conversations (knowledge gaps) |
+
+**Conversation view:** `{id, ticket_id, ticket_number, status (diagnosing|guiding|resolved|escalated|stuck), problem, facts, triage, candidates [{cause, prob, eliminated, steps}], current {cause, step, total, text, cites}, tried [{text, result, who, tier}], messages [{sender, author, tier, text (markdown), meta {quick, actions}}]}`.
 
 ## Auth, tickets and knowledge
 | Method | Path | Notes |

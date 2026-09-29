@@ -1,6 +1,8 @@
-# Run & Configuration Guide
+# ResolveX Run & Configuration Guide
 
-Everything needed to set up, run and check the **AI-Powered Incident Knowledge Base Assistant**: backend, database, data pipeline, models, frontend, MCP server. It also explains **who uses the system and how**: roles, the L1 → L2 → L3 escalation, and who adds knowledge.
+Everything needed to set up, run and check **ResolveX** (the AI-Powered Incident Knowledge Base Assistant) and its chatbot **Rex**: backend, database, data pipeline, models, frontend, MCP server. It also explains **who uses the system and how**: roles, the L1 → L2 → L3 escalation, and who adds knowledge.
+
+> **New here?** First-time installation is covered step by step in [SETUP.md](SETUP.md); this guide focuses on roles, configuration and operations. Complete documentation: [docs/ResolveX_Documentation.pdf](docs/ResolveX_Documentation.pdf).
 
 All commands run from the **project root** (`ai-powered-incident-knowledge-base-assistant/`) unless a step says `cd web`. Commands are shown for **Windows PowerShell**; Linux/macOS/Git Bash equivalents are in the notes.
 
@@ -12,13 +14,13 @@ All commands run from the **project root** (`ai-powered-incident-knowledge-base-
 |---|---|---|---|
 | Backend API (microservice) | Python · FastAPI · Uvicorn | 8000 | `uvicorn app.main:app --port 8000` |
 | Frontend | Next.js 16 · React 19 · TypeScript · Tailwind | 3100 | `npm run dev` (in `web/`) |
-| Databases | SQLite: `storage/workspace.db` (users, tickets, KB approvals, audit), `storage/feedback.db` (query log, feedback), `storage/warehouse.db` (cleaned ServiceNow data) | – | Created automatically |
+| Databases | SQLite through the **SQLAlchemy 2.0 ORM** + **Alembic**: `storage/workspace.db` (users, tickets, KB approvals, audit, Rex conversations, query log, feedback); `storage/warehouse.db` (cleaned ServiceNow data) | – | Created/migrated automatically on API start (`DATABASE_URL` to change) |
 | Vector index | ChromaDB + BM25 in `storage/index/` | – | `python scripts/build_index.py` |
 | ML models | scikit-learn in `storage/models/` | – | `python scripts/train_models.py` |
 | LLM | OpenRouter (free models) with a fallback chain | – | Key in `.env` |
 | MCP server | JSON-RPC over stdio | – | `python -m mcp_server.server` |
 | Event streaming | Kafka producer in the API + consumer groups (local event log without a broker) | 9092 | `docker compose up -d kafka` (optional) |
-| Copilot (chat) | ML intent classifier + LangGraph dialogue, inside the web app | – | Starts with the API |
+| Rex (troubleshooting chatbot) | Bayesian diagnosis + guided steps + ML intent classifier + LangGraph turn graph; conversations stored per ticket | – | Starts with the API |
 
 **Models** (all free; chosen by benchmark, see `docs/model_selection.md`):
 - **LLM chain:** `nvidia/nemotron-3-super-120b-a12b:free` → `qwen/qwen3.8-27b:free` → `google/gemma-4-31b-it:free` → `dots-studio/dots-3-note-preview:free` → `openrouter/free` → **ML answer selector** (no LLM; serves the best documented fix).
@@ -123,6 +125,7 @@ Edit `.env`:
 | `LLM_PRIMARY_MODEL`, `LLM_FALLBACK_MODELS`, `LLM_VALIDATOR_MODEL` | Leave the defaults | Benchmarked free models. For speed: `LLM_PRIMARY_MODEL=openai/gpt-4o-mini` (paid). |
 | `SERVICE_API_KEY` | A secret of your choice | Machine access (MCP server, scripts, CI). |
 | `DEMO_ADMIN_PASSWORD`, `DEMO_ENGINEER_PASSWORD` | Your choice | Used **only when accounts are first created**. After that, change passwords in the app. |
+| `DATABASE_URL` | Leave empty | Empty = `sqlite:///storage/workspace.db`. Any SQLAlchemy URL works (e.g. Postgres); then run `alembic upgrade head`. |
 
 Frontend (`web/.env.local`):
 ```bash
@@ -154,8 +157,8 @@ Validates rows, redacts PII, embeds with bge-small, and builds BM25 + ChromaDB. 
 python scripts/train_models.py
 ```
 Trains triage, resolution-time and SLA-risk models, then the **ML answer selector** (the level-3 fallback; ~6 min, it runs retrieval
-for ~800 training queries). Each run is logged to `storage/models/runs.jsonl` and writes `docs/model_card.md`. The Copilot's intent
-classifier trains itself in under a second on first use.
+for ~800 training queries). Each run is logged to `storage/models/runs.jsonl` and writes `docs/model_card.md`. Rex's intent
+classifier trains itself in under a second on first use (`storage/models/rex_intent.joblib`).
 
 ### 4.6a Warehouse analytics (optional, ~5 s)
 ```bash
@@ -168,7 +171,7 @@ speed-up table and `reports/analytics_report.md`; the results appear on **Insigh
 ```bash
 pytest
 ```
-**Expect: all tests pass** (~100, 6-8 min). Tests never call the real LLM; they use a fake transport.
+**Expect: all tests pass** (103, 6-8 min). Tests never call the real LLM; they use a fake transport.
 
 ### 4.8 Frontend dependencies
 ```bash
@@ -227,20 +230,20 @@ It checks health, hybrid search, out-of-scope refusal, a grounded resolution, en
 4. **Escalate to L2** with a reason → the ticket moves to `l2.engineer`, with a handoff packet and root-cause hypotheses.
 5. **Propose article** page → submit an article → the toast shows the curator agent's recommendation.
 6. `Ctrl + K` → quick actions (jump to pages, type a ticket number, or ask a question).
-7. **Copilot** (button, bottom-right): ask *What's in my queue?*, *status of TCK-00001*, then *is it breached?* (it remembers the ticket), *The VPN keeps disconnecting* (cited fix + triage) or *How do I escalate a ticket?*. Ask *Is the system healthy?* → refused (admin topic).
+7. **Rex** (round avatar button, bottom-right): type *Users say the app freezes when they save records* → Rex shows cause probabilities, asks *Did it start right after a change?* → pick an answer → it guides **Step 1 of 4** (cited). Reply *didn't work* (typed or button) → next step. **Escalate** → Rex creates the ticket and hands it to L2 with everything tried.
 
-**As `l2.engineer`:** *Tickets → L2 queue* → open the ticket → **Claim** → **Escalate to L3** → the ITIL **problem record** appears.
+**As `l2.engineer`:** *Tickets → L2 queue* → open the ticket → **Troubleshoot with Rex → Open Rex for this ticket**: a catch-up ("Picking up from L1", steps tried, diagnostic checks) and the next untried step. **Claim** → **Escalate to L3** → the ITIL **problem record** appears.
 
-**As `l3.engineer`:** *Tickets → L3 queue* → open → **Resolve** (pre-filled from the suggestion) → tick *Propose as KB article* → done.
+**As `l3.engineer`:** *Tickets → L3 queue* → open → Rex shows the history + **recurrence** → *Draft problem record*. **Resolve** (pre-filled from the suggestion) → tick *Propose as KB article* → done.
 
 **As `admin`:**
 1. **Overview:** KPIs, major-incident alerts, "needs your attention", recent activity.
 2. **Knowledge base → Approval queue:** see the curator agent's review → edit → **Approve & publish** → the index updates in seconds. Ask the question again, and the new article is found.
 3. **Knowledge base → Write article:** publish directly.
 4. **Users & roles:** create a user, change an engineer's tier, disable an account.
-5. **Evaluation:** the 10-gate scorecard, retrieval ablation, ML fallback vs rule, Copilot accuracy. **Feedback / Audit log** as before.
+5. **Evaluation:** the 11-gate scorecard, retrieval ablation, ML fallback vs rule, Rex (intent accuracy + simulated conversations). **Feedback / Audit log** as before.
 6. **System → Test LLM chain:** live status of every model and which fallback level answered; event streaming (Kafka) with alerts; LangSmith status.
-7. **Copilot:** *Is the system healthy?*, *Any alerts?*, *Pending proposals*, *How good is the search?*
+7. **Rex:** open a solved ticket → *Propose KB article* (drafted from the conversation into the approval queue); type *show knowledge gaps* in the Rex panel.
 
 ---
 
@@ -280,7 +283,7 @@ The same check is the **Test LLM chain** button on Admin → System.
 ```bash
 $env:LLM_MODE="offline"; python -m app.evaluation.run_eval --gate
 ```
-Bash: `LLM_MODE=offline python -m app.evaluation.run_eval --gate`. Expect `Scorecard: 10/10 quality gates passed`.
+Bash: `LLM_MODE=offline python -m app.evaluation.run_eval --gate`. Expect `Scorecard: 11/11 quality gates passed`.
 
 For a small **live-LLM faithfulness check** (10 questions, LLM judge):
 ```bash
@@ -361,7 +364,7 @@ Producer: streams 3,000 real ServiceNow tickets as events (expect `events: 5835`
 python -m app.streaming.consumers --clock event
 ```
 Consumer group: expect about `117` major-incident alerts and `1,592` SLA breaches, and every event in the warehouse sink. Run it again →
-`events: 0` (offsets committed). Alerts appear on **Admin → System → Event streaming** and in the Copilot ("any alerts?").
+`events: 0` (offsets committed). Alerts appear on **Admin → System → Event streaming** and the Admin overview.
 ```bash
 python -m pipelines.analytics
 ```
@@ -407,6 +410,8 @@ Re-run `build_index.py` / `train_models.py` only if you change the dataset. Arti
 | Answers are slow (10–20 s) | Normal for free models. For demos, use `openai/gpt-4o-mini`, or rely on the cache (repeat questions are instant). |
 | "Session expired or invalid - please sign in again" | Sessions last 8 h (`JWT_TTL_MINUTES`). Sign in again. |
 | Can't sign in with the demo password | Demo passwords apply only when the account is **first created**. Reset it as admin in *Users & roles*, or delete `storage/workspace.db` to recreate all demo accounts. |
+| Rex button not visible | It is the small round robot avatar at the bottom-right; it hides while the panel is open. Hard-refresh the browser after an update. |
+| `alembic` says the database is not up to date | Run `alembic upgrade head`. (On start the API itself creates missing tables/columns/indexes and stamps the Alembic revision.) |
 | "Too many failed sign-in attempts" | 5 failures in 5 min per username. Wait 5 minutes. |
 | `address already in use` | Another app is on 8000 or 3100. For the API: `--port 8001` + `API_URL=http://localhost:8001` in `web/.env.local`. For the web app: `npx next dev -p 3200`. |
 | Web shows "Cannot reach the API" | Start the backend first (Terminal 1). |

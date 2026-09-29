@@ -1,6 +1,6 @@
 # Evaluation Report
 
-Generated 2026-09-29T22:05:31 · embeddings `BAAI/bge-small-en-v1.5` · reranker `cross-encoder/ms-marco-MiniLM-L-6-v2` · LLM mode `offline`
+Generated 2026-09-30T03:23:47 · embeddings `BAAI/bge-small-en-v1.5` · reranker `cross-encoder/ms-marco-MiniLM-L-6-v2` · LLM mode `offline`
 
 Queries: 58 in-scope (hand-written paraphrases + keyword queries, **not** generated from KB templates) and 6 out-of-scope / prompt-injection queries.
 
@@ -8,11 +8,11 @@ Queries: 58 in-scope (hand-written paraphrases + keyword queries, **not** genera
 
 | Config | Hit@1 | Hit@3 | Hit@5 | MRR@10 | nDCG@10 | P@5 | Category@1 | p50 ms | p95 ms |
 |---|---|---|---|---|---|---|---|---|---|
-| BM25 only | 0.897 | 0.931 | 0.948 | 0.914 | 0.862 | 0.886 | 0.897 | 2.3 | 4.0 |
-| Dense only | 0.845 | 0.914 | 0.931 | 0.880 | 0.814 | 0.821 | 0.879 | 22.9 | 29.7 |
-| Hybrid (RRF) | 0.897 | 0.914 | 0.931 | 0.914 | 0.869 | 0.886 | 0.914 | 25.3 | 31.6 |
-| Hybrid + rerank | 0.948 | 0.966 | 0.983 | 0.960 | 0.920 | 0.941 | 0.966 | 369.5 | 426.2 |
-| Hybrid + rerank + expansion | 0.966 | 1.000 | 1.000 | 0.980 | 0.944 | 0.972 | 0.983 | 370.3 | 421.7 |
+| BM25 only | 0.897 | 0.931 | 0.948 | 0.914 | 0.862 | 0.886 | 0.897 | 2.4 | 3.9 |
+| Dense only | 0.845 | 0.914 | 0.931 | 0.880 | 0.814 | 0.821 | 0.879 | 21.5 | 26.0 |
+| Hybrid (RRF) | 0.897 | 0.914 | 0.931 | 0.914 | 0.869 | 0.886 | 0.914 | 24.3 | 28.8 |
+| Hybrid + rerank | 0.948 | 0.966 | 0.983 | 0.960 | 0.920 | 0.941 | 0.966 | 360.3 | 2660.7 |
+| Hybrid + rerank + expansion | 0.966 | 1.000 | 1.000 | 0.980 | 0.944 | 0.972 | 0.983 | 350.8 | 410.3 |
 
 **By query type (Hybrid + rerank + expansion):** brief_sample: Hit@1 1.0, MRR 1.0, keyword: Hit@1 1.0, MRR 1.0, paraphrase: Hit@1 0.957, MRR 0.975
 
@@ -104,8 +104,8 @@ Answer mode: {'extractive': 58}
 | root cause top1 accuracy | 0.966 |
 | mean fix accuracy | 0.761 |
 | llm judge pass rate | None |
-| latency p50 ms | 376.1 |
-| latency p95 ms | 431.5 |
+| latency p50 ms | 378.6 |
+| latency p95 ms | 443.5 |
 
 *grounded* = every step cites a retrieved incident (rules) and, with `--judge`, the LLM validator passes it.
 
@@ -114,25 +114,29 @@ Answer mode: {'extractive': 58}
 Selector in use: **ml**. On the unseen hand-written queries the served fix belongs to the correct failure pattern **0.983** of the time with the ML selector vs **0.897** with the hand-written rule.
 Training (exact root cause, grouped 5-fold CV): {'logistic_regression': 0.6758, 'gradient_boosting': 0.7272} vs rule 0.582.
 
-## 6. Copilot intent classifier
+## 6. Rex - the troubleshooting chat
 
-Accuracy **0.967** on 30 held-out phrasings (12 intents, 189 training phrasings).
+**Understanding:** intent accuracy **0.92** on 25 held-out phrasings (12 intents, 132 training phrasings).
+
+**Simulated conversations** (58 eval queries; the simulated engineer answers fact questions with *not sure* and reports a step as working only on the true failure pattern): resolved **1.0**, first cause right **0.983**, 1.07 steps to resolution on average, 0.45 clarifying questions per conversation; outcomes {'resolved': 58}.
 
 | Text | Expected | Predicted |
 |---|---|---|
-| what am I working on | my_work | ticket_status |
+| the nightly batch did not finish | problem | failed |
+| great, that did the trick | worked | failed |
 
-## 7. Scorecard - 10/10 quality gates passed
+## 7. Scorecard - 11/11 quality gates passed
 
 | Gate | Value | Target | Result |
 |---|---|---|---|
 | Retrieval Hit@1 | 0.966 | >= 0.9 | PASS |
 | Retrieval Hit@5 | 1.0 | >= 0.95 | PASS |
-| Retrieval p95 latency (ms) | 421.7 | <= 1500 | PASS |
+| Retrieval p95 latency (ms) | 410.3 | <= 1500 | PASS |
 | Out-of-scope refusal rate | 1.0 | >= 0.95 | PASS |
 | False refusal rate | 0.0 | <= 0.05 | PASS |
 | Triage category accuracy (unseen) | 0.914 | >= 0.8 | PASS |
 | Grounded answers | 1.0 | >= 0.95 | PASS |
 | Citation coverage | 1.0 | >= 0.9 | PASS |
 | ML fallback correct pattern | 0.983 | >= 0.9 | PASS |
-| Copilot intent accuracy | 0.967 | >= 0.9 | PASS |
+| Rex intent accuracy | 0.92 | >= 0.85 | PASS |
+| Rex conversations resolved | 1.0 | >= 0.9 | PASS |

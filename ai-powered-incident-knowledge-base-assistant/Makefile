@@ -13,6 +13,6 @@ test:      ; pytest
 eval:      ; python -m app.evaluation.run_eval --gate
 llm-check: ; python scripts/check_llm.py
 lint:      ; ruff check app tests scripts pipelines mcp_server
-docs:      ; python scripts/make_architecture_diagram.py && python scripts/make_architecture_design_pdf.py && python scripts/make_tester_walkthrough_pdf.py
+docs:      ; python scripts/make_architecture_diagram.py && python scripts/make_architecture_design_pdf.py && python scripts/make_tester_walkthrough_pdf.py && python scripts/make_documentation_pdf.py
 docker:    ; docker compose up --build
 all: etl index train analytics test eval

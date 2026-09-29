@@ -12,7 +12,7 @@ The API publishes an immutable event for everything important. Publishing never 
 |---|---|---|
 | `ticket.created / claimed / escalated / resolved / status / comment …` | `incident-kb.tickets` | `WorkspaceStore.create_ticket / update_ticket` |
 | `kb.proposed / approved / rejected / published` | `incident-kb.knowledge` | the audit trail |
-| `query.resolve / query.search / query.copilot / query.assistant` | `incident-kb.queries` | query log, Copilot |
+| `query.resolve / query.search / query.rex` | `incident-kb.queries` | query log, Rex |
 | `feedback.given` | `incident-kb.feedback` | feedback store |
 | `guardrail.blocked / masked / review_required` (never the attack text itself) | `incident-kb.guardrails` | guardrails |
 | `audit.*` | `incident-kb.audit` | every audited action |
@@ -39,7 +39,7 @@ All processors are at-least-once: offsets are committed only after a batch is pr
 | `major` | Sliding 60-minute event-time window of new tickets per category. It alerts when the count reaches `max(10, 4 × normal rate)`, at most once per window |
 | `sla` | Alerts once at 80% of the SLA used, and once at breach; resolved tickets stop being tracked |
 
-The replay producer (`python -m app.streaming.replay --limit 3000`) streams real ServiceNow history as `ticket.created` and `ticket.resolved` events. On 3,000 tickets (5,835 events) the consumers raised 117 major-incident and 1,642 SLA alerts. Alerts appear on Admin → System, in the Copilot ("any alerts?") and on Insights.
+The replay producer (`python -m app.streaming.replay --limit 3000`) streams real ServiceNow history as `ticket.created` and `ticket.resolved` events. On 3,000 tickets (5,835 events) the consumers raised 117 major-incident and 1,642 SLA alerts. Alerts appear on Admin → System, the Admin overview and on Insights.
 
 ## 4. Warehouse analytics (`python -m pipelines.analytics`, ~4 s)
 1. **Model:** `itsm_fact` is an analytics-ready fact table with pre-computed month, hour, weekday and reassignment bucket, so queries group on plain indexed columns instead of evaluating `strftime()` per row.
@@ -59,7 +59,7 @@ The replay producer (`python -m app.streaming.replay --limit 3000`) streams real
 5. **Learn:** a scikit-learn model predicts at open time whether a ticket will run longer than the P75 for its priority. It compares logistic regression with gradient boosting on a time-based split; gradient boosting is selected with **ROC-AUC 0.663** (baseline 0.5; its accuracy 0.772 is only slightly above the always-negative 0.759, which the report states honestly).
 6. **Load:** `an_*` tables, `data/processed/analytics.json` (served at `GET /api/v1/insights/analytics` → Insights page) and `reports/analytics_report.md`.
 
-The operational databases are optimised too: `workspace.db` and `feedback.db` run in WAL mode with indexes on the hot paths (queue by tier/status, assignee, SLA due, ticket timeline, review queue, audit, query log).
+The operational database is optimised too: `workspace.db` (SQLAlchemy ORM) runs in WAL mode with indexes on the hot paths (queue by tier/status, assignee, SLA due, ticket timeline, review queue, audit, query log).
 
 ## 5. Run it
 ```bash

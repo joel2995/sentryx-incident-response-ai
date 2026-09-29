@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-09-29T22:05:31",
+  "generated_at": "2026-09-30T03:23:47",
   "n_in_scope": 58,
   "n_out_of_scope": 6,
   "embedding_model": "BAAI/bge-small-en-v1.5",
@@ -14,8 +14,8 @@
       "ndcg@10": 0.862,
       "precision@5": 0.886,
       "category@1": 0.897,
-      "latency_p50_ms": 2.3,
-      "latency_p95_ms": 4.0
+      "latency_p50_ms": 2.4,
+      "latency_p95_ms": 3.9
     },
     "Dense only": {
       "hit@1": 0.845,
@@ -25,8 +25,8 @@
       "ndcg@10": 0.814,
       "precision@5": 0.821,
       "category@1": 0.879,
-      "latency_p50_ms": 22.9,
-      "latency_p95_ms": 29.7
+      "latency_p50_ms": 21.5,
+      "latency_p95_ms": 26.0
     },
     "Hybrid (RRF)": {
       "hit@1": 0.897,
@@ -36,8 +36,8 @@
       "ndcg@10": 0.869,
       "precision@5": 0.886,
       "category@1": 0.914,
-      "latency_p50_ms": 25.3,
-      "latency_p95_ms": 31.6
+      "latency_p50_ms": 24.3,
+      "latency_p95_ms": 28.8
     },
     "Hybrid + rerank": {
       "hit@1": 0.948,
@@ -47,8 +47,8 @@
       "ndcg@10": 0.92,
       "precision@5": 0.941,
       "category@1": 0.966,
-      "latency_p50_ms": 369.5,
-      "latency_p95_ms": 426.2
+      "latency_p50_ms": 360.3,
+      "latency_p95_ms": 2660.7
     },
     "Hybrid + rerank + expansion": {
       "hit@1": 0.966,
@@ -58,8 +58,8 @@
       "ndcg@10": 0.944,
       "precision@5": 0.972,
       "category@1": 0.983,
-      "latency_p50_ms": 370.3,
-      "latency_p95_ms": 421.7
+      "latency_p50_ms": 350.8,
+      "latency_p95_ms": 410.3
     }
   },
   "per_query": [
@@ -769,8 +769,8 @@
     "root_cause_top1_accuracy": 0.966,
     "mean_fix_accuracy": 0.761,
     "llm_judge_pass_rate": null,
-    "latency_p50_ms": 376.1,
-    "latency_p95_ms": 431.5
+    "latency_p50_ms": 378.6,
+    "latency_p95_ms": 443.5
   },
   "fallback": {
     "selector": "ml",
@@ -788,32 +788,48 @@
       "n": 58
     }
   },
-  "copilot_nlu": {
-    "accuracy": 0.967,
-    "n_test": 30,
-    "n_train": 189,
+  "rex_nlu": {
+    "accuracy": 0.92,
+    "n_test": 25,
+    "n_train": 132,
     "intents": 12,
     "per_intent": {
+      "problem": 0.75,
+      "worked": 0.67,
+      "failed": 1.0,
+      "skip": 1.0,
+      "escalate": 1.0,
+      "article": 1.0,
+      "problem_record": 1.0,
+      "summary": 1.0,
+      "restart": 1.0,
       "greeting": 1.0,
       "thanks": 1.0,
-      "help": 1.0,
-      "resolve_issue": 1.0,
-      "ticket_status": 1.0,
-      "my_work": 0.67,
-      "sla_risk": 1.0,
-      "knowledge_queue": 1.0,
-      "kb_stats": 1.0,
-      "system_health": 1.0,
-      "alerts": 1.0,
-      "quality": 1.0
+      "gaps": 1.0
     },
     "errors": [
       {
-        "text": "what am I working on",
-        "gold": "my_work",
-        "pred": "ticket_status"
+        "text": "the nightly batch did not finish",
+        "gold": "problem",
+        "pred": "failed"
+      },
+      {
+        "text": "great, that did the trick",
+        "gold": "worked",
+        "pred": "failed"
       }
     ]
+  },
+  "rex_conversations": {
+    "n": 58,
+    "resolution_rate": 1.0,
+    "first_cause_accuracy": 0.983,
+    "mean_steps_to_resolution": 1.07,
+    "mean_questions": 0.45,
+    "asked_any_question_rate": 0.276,
+    "outcomes": {
+      "resolved": 58
+    }
   },
   "scorecard": {
     "gates": [
@@ -831,7 +847,7 @@
       },
       {
         "gate": "Retrieval p95 latency (ms)",
-        "value": 421.7,
+        "value": 410.3,
         "target": "<= 1500",
         "passed": true
       },
@@ -872,14 +888,20 @@
         "passed": true
       },
       {
-        "gate": "Copilot intent accuracy",
-        "value": 0.967,
+        "gate": "Rex intent accuracy",
+        "value": 0.92,
+        "target": ">= 0.85",
+        "passed": true
+      },
+      {
+        "gate": "Rex conversations resolved",
+        "value": 1.0,
         "target": ">= 0.9",
         "passed": true
       }
     ],
-    "passed": 10,
-    "total": 10,
+    "passed": 11,
+    "total": 11,
     "all_passed": true
   }
 }

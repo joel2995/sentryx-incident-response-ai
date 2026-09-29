@@ -1,4 +1,6 @@
-# Design Document: Decisions and Trade-offs
+# ResolveX Design Document: Decisions and Trade-offs
+
+**ResolveX** is the product name of the AI-Powered Incident Knowledge Base Assistant; **Rex** is its troubleshooting chatbot.
 
 This document explains **why** the system is built the way it is. It is the companion to the architecture diagram (`docs/architecture.pdf`); both are combined, with a step-by-step data-flow walkthrough, in `Architecture_and_Design.pdf` at the project root. Measured numbers come from `reports/eval_report.md`.
 
@@ -140,12 +142,20 @@ False positives were measured: the patterns flag **0 of 1,000 KB incidents** and
 | Store | Type | Holds |
 |---|---|---|
 | ChromaDB (`storage/index`) | NoSQL vector store (documents + metadata + embeddings) | The searchable KB |
-| `storage/workspace.db` | SQLite (relational) | Users, tickets, ticket events, KB proposals, audit log |
-| `storage/feedback.db` | SQLite | Query log, ratings, fix outcomes, KB drafts |
+| `storage/workspace.db` | SQLite (relational) via **SQLAlchemy 2.0 ORM** + **Alembic** | Users, tickets, ticket events, KB proposals, audit log, **Rex conversations + messages**, query log, feedback, KB drafts (11 tables) |
 | `storage/warehouse.db` | SQLite warehouse | Cleaned ITSM data, data-quality checks, profile, calibration |
 | In-process LRU | Cache | LLM responses (fallback level 0) |
 
-The operational SQLite databases run in **WAL mode** (readers never block the writer) with indexes on the hot paths (queue by tier/status, assignee, SLA due, ticket timeline, review queue, audit). No further database engine is needed for a single-instance deployment; the stores sit behind small repository classes, so moving to Postgres (and Redis for the cache and rate limiter) in a multi-instance production setup changes only those classes.
+**ORM layer.** All operational tables are typed SQLAlchemy 2.0 models (`app/db/models.py`, `Mapped[...]` columns, relationships such as `Ticket.events` and `RexConversation.messages`, a `JSONText` type for JSON columns). The repository classes (`WorkspaceStore`, `FeedbackStore`, `RexStore`) keep the same methods, so the API and agents did not change. Schema changes are versioned with **Alembic** (`migrations/`, revision `0001`); on start-up `init_database()` creates missing tables/columns/indexes, imports a legacy `feedback.db` once (renamed `.migrated-<ts>`) and stamps the Alembic head.
+
+| Decision | Alternative | Why ours / trade-off |
+|---|---|---|
+| **SQLAlchemy ORM on top of the existing SQLite file** | Raw `sqlite3` SQL; switch to Postgres now | Typed models, relationships and sessions instead of hand-written SQL strings; one `DATABASE_URL` moves the same code to Postgres/Oracle. SQLite stays the zero-setup default for a laptop demo |
+| **One operational database (`workspace.db`)** instead of two | Separate feedback DB | Rex conversations reference tickets by foreign key; one file = one backup, one migration history |
+| **Alembic migrations with batch mode** | `create_all` only | Schema history is reviewable and repeatable; batch mode makes `ALTER` work on SQLite |
+| **SQLite pragmas via an engine event (WAL, `synchronous=NORMAL`, `foreign_keys=ON`)** | Defaults | Readers never block the writer; FK integrity enforced |
+
+The SQLite databases run in **WAL mode** with indexes on the hot paths (queue by tier/status, assignee, SLA due, ticket timeline, review queue, audit, query log). Moving to Postgres (and Redis for the cache and rate limiter) in a multi-instance deployment is a `DATABASE_URL` change plus `alembic upgrade head`.
 
 ## 15. Streaming, analytics and LLM observability (Kafka, SQLite, LangSmith)
 Details and run commands: `docs/streaming_and_analytics.md`.
@@ -169,11 +179,25 @@ Details and run commands: `docs/streaming_and_analytics.md`.
 | **Gradient boosting chosen by grouped 5-fold CV** (groups = queries) | Random row split | Rows of one query must not straddle folds; selection accuracy (argmax per query) is the metric that matters |
 | **Live chain check** (`scripts/check_llm.py`, Admin → Test LLM chain) with plain-language diagnosis (quota / bad key / removed model) | Guess from logs | "Is the LLM working?" becomes a 30-second, provable answer; it showed the free daily quota was exhausted while the ML fallback kept answering correctly |
 
-## 17. Incident Copilot (chat assistant)
+## 17. Rex, the incident troubleshooter (chatbot)
+The application already has pages for searching, tickets, triage and approvals, so a chatbot that only repeats page lookups adds little. Rex does one thing the pages cannot: **a guided troubleshooting conversation that travels with the ticket across tiers.**
+
+| Role | What Rex does for them |
+|---|---|
+| **L1** | Asks 1-2 questions that best separate the likely causes, guides the documented fix **one step at a time** (each step cited), records what was tried, and escalates with a complete handoff |
+| **L2** | Opens the same conversation on the ticket: a catch-up (facts, steps tried, causes ruled out/left, diagnostic checks) and continues from the next **untried** step - nothing is repeated |
+| **L3** | Sees the full history plus **recurrence** (how often this root cause occurred, reopen rate) and drafts an **ITIL problem record** |
+| **Admin** | Turns a solved conversation into a **knowledge-base article** (curator-checked, into the approval queue) and sees **knowledge gaps** (conversations Rex could not solve) |
+
 | Decision | Alternative | Why ours / trade-off |
 |---|---|---|
-| **One Copilot on every page for both roles, answers scoped by role** | Separate bots; admin-only bot | Engineers need "status of TCK-…", "my queue", "fix for X"; admins need health, alerts, quality - same UX, different permissions (admin topics refused for engineers) |
-| **Intent classifier (TF-IDF + logistic regression) → deterministic tools** | Let an LLM answer free-form / call tools | Ticket status, SLA clocks and approvals must be exact facts; free LLMs are rate-limited and can hallucinate. 96.7% intent accuracy on held-out phrasings; instant and free |
-| **LangGraph dialogue graph with per-user checkpointed memory** | Stateless request/response | Follow-ups ("is *it* breached?") resolve to the last ticket; memory is keyed by user + thread so users never share context |
-| **Fallbacks inside the dialogue: guide retrieval, then the KB out-of-scope gate** | Always ask the user to rephrase | Low-confidence messages are still routed well: how-to questions to the guide, incident descriptions to the resolver, the rest to a clarifying reply |
-| **Incident questions answered with the instant ML fix + link to the full AI answer** | Call the LLM inside the chat | Chat stays responsive (< 1 s); the richer LLM answer is one click away on Resolve |
+| **Troubleshooter, not a Q&A bot** | Copilot answering "status of TCK-…", "my queue" | Those facts are already one click away on the pages; the value is narrowing the cause and guiding the fix, which the Resolve page does in one shot |
+| **Conversation stored per ticket** (`rex_conversations.ticket_id` unique, messages in `rex_messages`) | Per-user chat memory | L2/L3 continue exactly where the previous tier stopped; the handoff is the conversation itself |
+| **Bayesian cause probabilities + questions chosen by expected information gain** | Fixed question script; ask the LLM | Asks only when it helps (0.45 questions per conversation on average), and each answer measurably shifts the probabilities (live bars in the UI) |
+| **Step guidance from the retrieved, documented fixes with citations; failed steps eliminate causes** | Generate steps with an LLM | Grounded by construction, instant, works without an LLM; failed/skipped steps are remembered |
+| **ML intent classifier** (TF-IDF + logistic regression, 12 intents) for typed replies ("didn't work", "escalate", "summary") + quick-reply buttons | Buttons only; LLM intent | Natural typing works; 92% on held-out phrasings; buttons remove ambiguity |
+| **LangGraph `StateGraph` per turn**: `guard → understand → {answer, step_result, escalate, article, problem_record, summary, smalltalk, gaps}` | Hand-written if/else | Explicit, testable routing; traced in LangSmith (`rex_turn`) |
+| **Actions write to the real workflow** (escalate = ticket + `[Rex handoff]` comment + one-tier escalation; resolve; article → curator → approval queue; problem record → ticket event) | Chat-only suggestions | Rex is part of the process, audited like every other action |
+| **Guardrails on every turn** (injection refused, secrets/PII masked before storage, OOD → "I won't guess" + escalate) | Trust the input | Same safety as the rest of the system |
+
+Measured (simulated conversations over the 58 in-scope eval queries, `reports/eval_report.md` §6): **100% resolved** (58/58), first cause right **98.3%**, **1.07 steps** on average, 0.45 clarifying questions per conversation; intent accuracy **92%**.

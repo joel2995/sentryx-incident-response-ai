@@ -2,7 +2,7 @@
 
 Four lanes: offline data preparation (dataset -> index/models), the online query path (question -> cited answer),
 the workflow/enterprise layer (agents, tickets, knowledge governance, feedback) and streaming / big data /
-analytics / assistant / observability (Kafka, SQL warehouse, Copilot, LangSmith).
+analytics / chatbot / observability (Kafka, SQL warehouse, Rex, LangSmith).
 """
 from pathlib import Path
 
@@ -53,7 +53,7 @@ def arrow(p, q, label=None, color=INK2, rad=0.0, ls="-", lx=0.0, ly=1.3):
                 bbox=dict(fc=BG, ec="none", pad=0.5))
 
 
-ax.text(100, 162.6, "AI-Powered Incident Knowledge Base Assistant  -  System Architecture (dataset → user's answer)",
+ax.text(100, 162.6, "ResolveX - AI-Powered Incident Knowledge Base Assistant  -  System Architecture (dataset → user's answer)",
         ha="center", va="top", fontsize=15.5, fontweight="bold", color=INK)
 
 # =============================================================== A. OFFLINE
@@ -124,13 +124,13 @@ box(90, 5, 38, 26, "Knowledge governance", ["engineer proposes an article", "→
                                              "→ admin approves / edits / rejects", "→ KB additions → hot re-index (seconds)"], "agent", n="22")
 box(131, 5, 32, 26, "Continuous improvement", ["votes → ranking boost", "'did the fix work?' → fix accuracy", "knowledge gaps → AI-drafted articles",
                                                "evaluation harness · CI gate"], "agent", n="23")
-box(166, 5, 31, 26, "Stores & integrations", ["workspace.db · feedback.db", "(SQLite, WAL, indexed)", "warehouse.db (ETL + stream sink)",
+box(166, 5, 31, 26, "Stores & integrations", ["workspace.db: SQLAlchemy ORM", "+ Alembic (SQLite WAL / Postgres)", "warehouse.db (ETL + stream sink)",
                                               "MCP server (6 tools)", "LangChain retriever + tools"], "store", n="24")
 arrow((48, R2), (62, 31), "create ticket · escalate", ls="--", color=ACCENT["agent"], lx=11, ly=0)
 
 # =============================================================== D. STREAMING / ANALYTICS / COPILOT / OBSERVABILITY
 OFF["y"] = 0
-lane(1, 2, 198, 33, "D.  KAFKA · ANALYTICS · COPILOT · LANGSMITH")
+lane(1, 2, 198, 33, "D.  KAFKA · ANALYTICS · REX CHATBOT · LANGSMITH")
 box(3, 5, 40, 26, "Kafka event backbone", ["API produces domain events (keyed by ticket)", "topics: tickets · knowledge · queries ·",
                                            "feedback · guardrails · audit · alerts · logs", "KRaft broker (Docker) or local event log",
                                            "replay producer: real ServiceNow history"], "store", n="25")
@@ -139,9 +139,10 @@ box(47, 5, 36, 26, "Consumer groups", ["warehouse sink (idempotent)", "major-inc
 box(87, 5, 36, 26, "Warehouse analytics (SQL)", ["46,606 real tickets · fact table", "covering indexes · ANALYZE (×13)",
                                                  "CTEs · window functions", "scikit-learn long-running model",
                                                  "→ Insights page"], "offline", n="27")
-box(127, 5, 35, 26, "Incident Copilot (chat)", ["ML intent classifier (96.7%)", "LangGraph dialogue + memory", "live tools: tickets · SLA · fixes",
-                                                "health · alerts · quality (admin)", "role-scoped · guarded"], "agent", n="28")
-box(166, 5, 31, 26, "LangSmith", ["trace per question (masked)", "retrieval · triage · LLM", "LangGraph · Copilot spans",
+box(127, 5, 35, 26, "Rex troubleshooter (chat)", ["Bayesian causes · info-gain questions", "cited steps one at a time · rule-out",
+                                                "conversation stored per ticket:", "L1 → L2/L3 catch-up → admin KB article",
+                                                "ML intents (92%) · LangGraph · guarded"], "agent", n="28")
+box(166, 5, 31, 26, "LangSmith", ["trace per question (masked)", "retrieval · triage · LLM", "LangGraph · Rex turn spans",
                                   "feedback · experiments"], "ext", n="29")
 arrow((43, 18), (47, 18))
 arrow((83, 18), (87, 18))

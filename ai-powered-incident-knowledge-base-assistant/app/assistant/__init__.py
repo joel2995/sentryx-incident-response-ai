@@ -1,1 +1,1 @@
-"""Incident Copilot: the role-aware chat assistant (ML intent classifier + LangGraph dialogue + live tools)."""
+"""Rex, the ResolveX incident troubleshooter: Bayesian diagnosis, guided fix steps, tier handoff (LangGraph turn graph)."""

@@ -88,7 +88,8 @@ def decisions(title, rows):
 W = 170 * mm  # portrait text width
 
 # ================================================================ COVER
-story += [Spacer(1, 50 * mm), Paragraph("AI-Powered Incident Knowledge Base Assistant", S["title"]),
+story += [Spacer(1, 50 * mm), Paragraph("ResolveX", S["title"]),
+          Paragraph("AI-Powered Incident Knowledge Base Assistant", S["subtitle"]),
           Paragraph("Architecture &amp; Design", ParagraphStyle("t2", parent=S["title"], fontSize=19, textColor=ACCENT)),
           Spacer(1, 6),
           Paragraph("<b>1. Architecture diagram</b> - a high-level view of the system and how data flows from the provided dataset to the "
@@ -100,10 +101,10 @@ table([["Headline", "Value"],
        ["Retrieval quality (64 hand-written queries)", "Hit@1 0.966 · Hit@5 1.000 · nDCG@5 0.944"],
        ["Safety", "100% out-of-scope / injection refusal · 0% false refusal · 0 of 1,000 KB rows falsely flagged by guardrails"],
        ["Answering", "Grounded, cited fixes via free OpenRouter models; 4-level fallback ending in a trained ML answer selector (98.3% correct fix pattern)"],
-       ["Copilot", "Role-aware chat assistant: ML intent classifier (96.7%) → LangGraph dialogue with memory → live ticket / SLA / KB / health tools"],
+       ["Rex chatbot", "Incident troubleshooter: Bayesian causes, information-gain questions, cited step-by-step fixes; the conversation travels with the ticket L1 → L2 → L3 → admin (100% of simulated conversations resolved)"],
        ["Streaming &amp; analytics", "Kafka event backbone (producers + consumer groups raising SLA / major-incident alerts); optimised SQL warehouse "
         "analytics over 46,606 real tickets (×13 faster with covering indexes); LangSmith tracing"],
-       ["Engineering", "FastAPI + Next.js 16 · LangGraph + A2A agents · MCP server · 10/10 evaluation gates in CI · ~100 tests · Docker"]],
+       ["Engineering", "FastAPI + Next.js 16 · LangGraph + A2A agents · MCP server · SQLAlchemy ORM + Alembic · 11/11 evaluation gates in CI · 103 tests · Docker"]],
       [55 * mm, 115 * mm])
 story += [NextPageTemplate("landscape"), PageBreak()]
 
@@ -116,7 +117,7 @@ if DIAGRAM.exists():
     scale = min(maxw / iw, maxh / ih)
     story.append(Image(str(DIAGRAM), width=iw * scale, height=ih * scale))
 story.append(Paragraph("Lane A runs offline (build time); lane B runs for every question; lane C is the workflow around it; "
-                       "lane D streams every event through Kafka, analyses the real tickets in the SQL warehouse, runs the Copilot and traces answers in LangSmith. "
+                       "lane D streams every event through Kafka, analyses the real tickets in the SQL warehouse, runs the Rex troubleshooting chatbot and traces answers in LangSmith. "
                        "Numbers match the step-by-step walkthrough on the next pages. The diagram is also available as "
                        "docs/architecture.jpeg and docs/architecture.pdf.", S["small"]))
 story += [NextPageTemplate("portrait"), PageBreak()]
@@ -173,11 +174,11 @@ table([["#", "Component", "Role"],
         "instructions; an admin approves; the article is appended and hot re-indexed within seconds (arrow back to step 4)."],
        ["23", "Continuous improvement", "Votes boost ranking, \"did the fix work?\" adjusts fix accuracy, low-confidence questions become AI-drafted "
         "articles for review, and an evaluation harness gates CI."],
-       ["24", "Stores &amp; integrations", "SQLite (workspace, feedback, warehouse - WAL mode, indexed) and ChromaDB; an MCP server exposes 6 tools to "
+       ["24", "Stores &amp; integrations", "workspace.db through the SQLAlchemy 2.0 ORM with Alembic migrations (SQLite WAL; Postgres via DATABASE_URL), warehouse.db and ChromaDB; an MCP server exposes 6 tools to "
         "AI assistants; a LangChain retriever and tools wrap the search."]],
       [11 * mm, 34 * mm, 125 * mm])
 
-P("D. Streaming, analytics, Copilot and observability", "h2")
+P("D. Streaming, analytics, Rex and observability", "h2")
 table([["#", "Component", "Role"],
        ["25", "Kafka event backbone", "The API publishes every domain event (ticket lifecycle, knowledge approvals, query telemetry, feedback, guardrail "
         "triggers, audit, optionally logs) to Kafka topics, keyed by ticket number so each ticket's events stay in order. If the broker is down the "
@@ -188,11 +189,12 @@ table([["#", "Component", "Role"],
        ["27", "Warehouse analytics (SQL)", "An analytics fact table with pre-computed columns, six covering indexes and ANALYZE statistics; CTEs and "
         "window functions (exact medians, LAG, rolling means, RANK over partitions); EXPLAIN QUERY PLAN proves index use (×13 faster than the raw "
         "table); a scikit-learn long-running-ticket model (ROC-AUC 0.66); results feed the Insights page."],
-       ["28", "Incident Copilot", "A chat assistant on every page. An ML intent classifier (96.7% on held-out phrasings) and a LangGraph dialogue "
-        "with per-user memory route each message to live tools: incident fixes, ticket status, my queue, SLA risk, proposals, KB stats - and for "
-        "admins system health, Kafka alerts and quality. Role-scoped and guarded."],
+       ["28", "Rex troubleshooter", "A chatbot on every page and on each ticket. Retrieval gives cause probabilities; Rex asks at most two questions "
+        "chosen by expected information gain, then guides the documented fix one cited step at a time; failed steps rule causes out. The conversation "
+        "is stored with the ticket (ORM tables rex_conversations / rex_messages): L2 gets a catch-up and continues from the next untried step, L3 sees "
+        "recurrence and drafts a problem record, admins turn it into a KB article or review knowledge gaps. ML intent classifier (92%), LangGraph turn graph, guarded."],
        ["29", "LangSmith", "One trace per question with a span per stage (retrieval, triage, each LLM call, the LangGraph workflow), inputs masked "
-        "by the guardrails; user ratings are attached to the trace; evaluation experiments over the 64-query dataset."]],
+        "by the guardrails (Rex turns too); user ratings are attached to the trace; evaluation experiments over the 64-query dataset."]],
       [11 * mm, 34 * mm, 125 * mm])
 
 P("1.2 Worked example", "h2")
@@ -204,8 +206,10 @@ bullets(["Guardrails pass (no injection, nothing to mask); no explicit filters i
          "Confidence is well above 0.40, so a free OpenRouter model writes the fix; each step cites the INC-ids it came from, the validator "
          "confirms 100% citation coverage and marks the answer <b>Grounded</b>.",
          "Triage: <b>Database</b>, team <b>Database Administration (DBA)</b>, with SLA target, breach risk and P50/P90 time to fix.",
-         "If the fix fails, the engineer creates a ticket and escalates L1 → L2 (handoff packet + RCA) → L3 (problem record). What finally "
-         "worked is proposed as an article, curated, approved by an admin and becomes searchable for everyone."])
+         "Or the engineer asks <b>Rex</b>: it asks whether it started after a change, the deadlock cause rises to ~74%, and Rex guides the "
+         "fix one cited step at a time, recording what was tried.",
+         "If the fix fails, the engineer escalates (from Rex or the ticket) L1 → L2 (handoff packet + RCA + Rex catch-up) → L3 (problem record). "
+         "What finally worked is proposed as an article, curated, approved by an admin and becomes searchable for everyone."])
 
 P("1.3 Technology by layer", "h2")
 table([["Layer", "Technology"],
@@ -215,7 +219,8 @@ table([["Layer", "Technology"],
        ["ML", "scikit-learn (TF-IDF + logistic regression, gradient-boosted quantile regression and classifier), joblib"],
        ["Agents &amp; integrations", "LangGraph StateGraph, A2A (Agent Cards, JSON-RPC), LangChain retriever + tools, MCP server (stdio JSON-RPC)"],
        ["Service", "FastAPI, Pydantic v2, JWT (HS256) + PBKDF2, Prometheus metrics, JSON logs"],
-       ["Frontend", "Next.js 16, React 19, TypeScript, Tailwind v4; Copilot chat panel"],
+       ["Frontend", "Next.js 16, React 19, TypeScript, Tailwind v4; ResolveX theme; Rex chat panel"],
+       ["Database", "SQLAlchemy 2.0 ORM (typed models, relationships), Alembic migrations, SQLite WAL (Postgres-ready)"],
        ["Streaming", "Apache Kafka (KRaft) via kafka-python: keyed producer, consumer groups, replay producer; Kafka UI"],
        ["Analytics", "SQLite warehouse: fact table, covering indexes, ANALYZE, CTEs and window functions, EXPLAIN QUERY PLAN; scikit-learn"],
        ["Observability", "LangSmith (traces, feedback, experiments), Prometheus metrics, JSON logs with request ids, audit log"],
@@ -292,18 +297,21 @@ decisions("2.7 Enterprise layer", [
     ["JWT (HS256) + PBKDF2 in the standard library", "OAuth2 / SSO provider", "Zero dependencies for the capstone; the production path is OIDC SSO with the same roles."],
 ])
 decisions("2.8 Data stores and operations", [
-    ["SQLite (WAL mode, indexed) for operational data + ChromaDB for vectors", "Postgres + Redis now", "Zero operations for a single instance; stores sit behind small repository classes, so "
-     "moving to Postgres/Redis for multi-instance production changes only those classes."],
+    ["SQLAlchemy 2.0 ORM + Alembic over SQLite (WAL, indexed) for operational data + ChromaDB for vectors", "Raw sqlite3 SQL; Postgres + Redis now",
+     "Typed models and relationships instead of SQL strings; versioned migrations; zero operations for a single instance, and one DATABASE_URL moves "
+     "the same code to Postgres for multi-instance production."],
     ["Build index and models at first start / image build", "Commit binary artefacts", "Reproducible from source; incremental re-embedding by content hash keeps rebuilds fast."],
     ["Docker images run as non-root with health checks; secrets only via .env", "Root containers; baked secrets", "Least privilege; the OpenRouter key never enters code, git, logs or images."],
-    ["Evaluation harness with a 10-gate scorecard enforced in CI; tests never call the real LLM", "Manual testing", "Regressions are caught automatically without spending quota or depending on the network."],
+    ["Evaluation harness with an 11-gate scorecard enforced in CI; tests never call the real LLM", "Manual testing", "Regressions are caught automatically without spending quota or depending on the network."],
 ])
 
-decisions("2.9 Copilot, streaming, analytics and LLM observability", [
-    ["One role-aware Copilot for engineers and admins: intent classifier → deterministic tools", "Free-form LLM chat", "Ticket status, SLA clocks and "
-     "approvals must be exact facts; free LLMs are rate-limited and can hallucinate. Instant, free, 96.7% intent accuracy; admin topics refused for engineers."],
-    ["LangGraph dialogue graph with per-user checkpointed memory", "Stateless chat", "Follow-ups (\"is it breached?\") resolve to the last ticket; "
-     "users never share context."],
+decisions("2.9 Rex, streaming, analytics and LLM observability", [
+    ["Rex is a troubleshooter, not a Q&amp;A bot", "Chat that repeats page lookups (ticket status, queue)", "Those facts are one click away on the pages; "
+     "narrowing the cause and guiding the fix step by step is what the pages cannot do."],
+    ["Conversation stored per ticket and shared across tiers", "Per-user chat memory", "The handoff is the conversation itself: L2/L3 continue where the "
+     "previous tier stopped, nothing is repeated, admins turn it into knowledge."],
+    ["Bayesian cause probabilities + information-gain questions + documented, cited steps", "Fixed script; LLM-generated steps", "Asks only when it "
+     "helps (0.45 questions per conversation), grounded by construction, instant, works without an LLM; 100% of simulated conversations resolved."],
     ["Domain events on Kafka, keyed by ticket number", "Consumers polling the databases; webhooks", "Decouples the fast API from alerting and analytics; "
      "any new consumer subscribes without API changes; per-ticket ordering; the log is replayable."],
     ["Publishing never fails a request; Kafka down → local event log with the same semantics", "Fail the request; require a broker",
@@ -326,13 +334,13 @@ table([["Metric", "Result", "How measured"],
        ["False refusal", "0%", "In-scope queries wrongly refused"],
        ["Citation coverage", "100% of steps", "LLM and ML-fallback answers on the evaluation set"],
        ["ML fallback", "98.3% correct fix pattern (rule 89.7%)", "Unseen hand-written queries; CV selection accuracy 0.727 vs 0.582"],
-       ["Copilot intents", "96.7%", "30 held-out phrasings, 12 intents"],
+       ["Rex", "100% resolved · 98.3% first cause right · 1.07 steps", "Simulated conversations over 58 eval queries; intents 92% on 25 held-out phrasings"],
        ["Guardrail false positives", "0 of 1,000 KB rows", "Injection patterns run over the whole knowledge base"],
        ["Retrieval latency", "p95 < 500 ms on CPU", "Search + rerank; LLM answers add 10-40 s on free models"],
        ["Warehouse analytics", "46,606 rows in ~4 s; ×13 with covering indexes", "SQL medians = pandas (≤ 0.1 h); model ROC-AUC 0.663"],
        ["Stream processing", "5,835 events → 117 major-incident + 1,642 SLA alerts", "3,000 real tickets replayed through the event bus"],
-       ["Quality gates", "10 / 10 passing", "python -m app.evaluation.run_eval --gate (CI)"],
-       ["Automated tests", "~100 passing", "Unit, system, workspace, graph, guardrail, streaming, analytics, Copilot and fallback tests"]],
+       ["Quality gates", "11 / 11 passing", "python -m app.evaluation.run_eval --gate (CI)"],
+       ["Automated tests", "103 passing", "Unit, system, workspace (ORM), graph, guardrail, streaming, analytics, Rex and fallback tests"]],
       [48 * mm, 36 * mm, 86 * mm])
 
 P("2.11 Limitations and production path", "h2")
@@ -340,11 +348,11 @@ table([["Area", "Now (capstone)", "Production"],
        ["Data", "1,000 incidents (850 synthetic, calibrated)", "Real closed tickets with resolution notes; the builder becomes a cleaning pipeline"],
        ["Ingestion", "Batch CSV + hot re-index of approved articles", "ServiceNow/Jira webhooks or a stream, incremental upsert (already hash-based)"],
        ["Vector DB / cache", "ChromaDB embedded, in-process cache and rate limiter", "pgvector or Qdrant, Redis"],
-       ["Operational DB", "SQLite (WAL)", "Postgres with nightly retraining jobs"],
+       ["Operational DB", "SQLAlchemy ORM on SQLite (WAL)", "Same ORM on Postgres (DATABASE_URL + alembic upgrade head)"],
        ["Identity", "Built-in JWT accounts", "SSO (OIDC) with the same role model"],
        ["LLM", "Free models, 10-40 s", "Paid model or self-hosted for lower latency; online A/B of prompt versions and drift monitoring"],
        ["Streaming", "Single-broker Kafka", "3-broker cluster with replication and a schema registry"],
-       ["Copilot memory", "In-process checkpointer", "Persistent checkpointer (Postgres/Redis) for multiple replicas"]],
+       ["Rex conversations", "Stored in the operational DB", "Already multi-replica safe once the DB is Postgres"]],
       [28 * mm, 62 * mm, 80 * mm])
 
 
@@ -355,7 +363,7 @@ def decorate(canvas, doc):
         w, _ = canvas._pagesize
         canvas.setFont(BODY, 8)
         canvas.setFillColor(MUTED)
-        canvas.drawString(18 * mm, 10 * mm, "Incident KB Assistant - Architecture & Design")
+        canvas.drawString(18 * mm, 10 * mm, "ResolveX - Architecture & Design")
         canvas.drawRightString(w - 18 * mm, 10 * mm, f"Page {doc.page}")
         canvas.setStrokeColor(LINE)
         canvas.line(18 * mm, 13 * mm, w - 18 * mm, 13 * mm)
@@ -364,8 +372,8 @@ def decorate(canvas, doc):
 
 pw, ph = A4
 lw, lh = landscape(A4)
-doc = BaseDocTemplate(str(OUT), pagesize=A4, title="Incident KB Assistant - Architecture & Design",
-                      author="Incident KB Assistant project", subject="Architecture diagram and design decisions")
+doc = BaseDocTemplate(str(OUT), pagesize=A4, title="ResolveX - Architecture & Design",
+                      author="ResolveX project", subject="Architecture diagram and design decisions")
 doc.addPageTemplates([
     PageTemplate("portrait", [Frame(20 * mm, 17 * mm, pw - 40 * mm, ph - 33 * mm, id="p")], onPage=decorate, pagesize=A4),
     PageTemplate("landscape", [Frame(14 * mm, 15 * mm, lw - 28 * mm, lh - 27 * mm, id="l")], onPage=decorate, pagesize=landscape(A4)),
