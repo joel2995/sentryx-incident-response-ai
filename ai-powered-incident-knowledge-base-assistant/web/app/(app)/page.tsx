@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, BookCheck, BookPlus, BrainCircuit, FlaskConical, Gauge, LineChart, MessagesSquare, Route, Search, Ticket, Workflow } from "lucide-react";
+import { ArrowRight, BookCheck, BookPlus, FlaskConical, Gauge, LineChart, MessagesSquare, Route, Search, SearchCheck, Ticket, Workflow } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
@@ -55,7 +55,7 @@ export default function Home() {
   return (
     <>
       <section className="mx-auto max-w-3xl pb-10 pt-4 text-center sm:pt-10">
-        <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-accent text-white"><BrainCircuit size={24} /></span>
+        <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#6366f1] to-[#22d3ee] text-white shadow-lg shadow-indigo-500/20"><SearchCheck size={26} /></span>
         <h1 className="mt-5 text-3xl font-semibold tracking-tight text-ink sm:text-4xl">What&apos;s going wrong?</h1>
         <p className="mt-3 text-base leading-7 text-ink-2">
           Describe the incident in plain English. You&apos;ll get the most similar past incidents and a resolution grounded in how they were fixed.

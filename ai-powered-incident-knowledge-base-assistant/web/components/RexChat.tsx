@@ -2,9 +2,10 @@
 
 /* Rex conversation view: live cause probabilities, the current step, what has been tried, the chat and the actions.
    Used by the floating Rex panel and embedded on the ticket page (the conversation travels with the ticket). */
-import { Bot, Loader2, Send } from "lucide-react";
+import { Loader2, Send } from "lucide-react";
 import Link from "next/link";
 import { Fragment, ReactNode, useEffect, useRef, useState } from "react";
+import { RexAvatar } from "@/components/Brand";
 import { api } from "@/lib/api";
 
 export interface RexMeta { quick?: { label: string; action: string; value?: string }[]; actions?: { label: string; action?: string; href?: string }[] }
@@ -95,7 +96,7 @@ export default function RexChat({ conv, onUpdate, compact = false, onNavigate }:
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 text-sm">
         {conv.messages.map((m) => (
           <div key={m.id} className={m.sender === "user" ? "flex justify-end" : "flex justify-start gap-2"}>
-            {m.sender === "rex" && <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent-soft-ink"><Bot size={13} /></span>}
+            {m.sender === "rex" && <RexAvatar size={24} className="mt-0.5 shrink-0" />}
             <div className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 ${m.sender === "user" ? "bg-accent text-accent-ink" : "bg-surface-2 text-ink"}`}>
               {m.sender === "user" && m.author && <p className="mb-0.5 text-[10px] opacity-80">{m.author}{m.tier ? ` · ${m.tier}` : ""}</p>}
               {m.sender === "rex" ? <Markdown text={m.text} /> : m.text}

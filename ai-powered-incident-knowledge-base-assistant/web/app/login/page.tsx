@@ -1,7 +1,8 @@
 "use client";
 
-import { BookCheck, Bot, BrainCircuit, Loader2, ShieldCheck, Sparkles, Workflow } from "lucide-react";
+import { BookCheck, Bot, Loader2, ShieldCheck, Sparkles, Workflow } from "lucide-react";
 import { FormEvent, useState } from "react";
+import { LogoMark } from "@/components/Brand";
 
 const POINTS = [
   { icon: Sparkles, title: "Grounded answers", text: "Hybrid search over past incidents, with every fix step cited to a real ticket." },
@@ -38,29 +39,29 @@ export default function LoginPage() {
     <div className="grid min-h-screen lg:grid-cols-2">
       <section className="hidden flex-col justify-between bg-sidebar p-12 lg:flex">
         <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent text-white"><BrainCircuit size={22} /></span>
-          <span className="text-lg font-semibold text-ink">ResolveX</span>
+          <LogoMark size={42} />
+          <span className="text-xl font-semibold tracking-tight text-white">Resolve<span className="text-[#67e8f9]">X</span></span>
         </div>
         <div>
-          <h1 className="max-w-md text-3xl font-semibold leading-tight tracking-tight text-ink">
+          <h1 className="max-w-md text-3xl font-semibold leading-tight tracking-tight text-white">
             Resolve recurring IT incidents in minutes, not hours.
           </h1>
           <ul className="mt-8 space-y-5">
             {POINTS.map(({ icon: Icon, title, text }) => (
               <li key={title} className="flex gap-3">
-                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent"><Icon size={16} /></span>
-                <span><span className="block text-sm font-semibold text-ink">{title}</span><span className="text-sm text-ink-2">{text}</span></span>
+                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-active text-[#a5b4fc]"><Icon size={16} /></span>
+                <span><span className="block text-sm font-semibold text-sidebar-ink">{title}</span><span className="text-sm text-sidebar-ink-2">{text}</span></span>
               </li>
             ))}
           </ul>
         </div>
-        <p className="text-xs text-muted">ResolveX · AI-Powered Incident Knowledge Base Assistant · Prodapt capstone</p>
+        <p className="text-xs text-sidebar-ink-2">ResolveX · AI-Powered Incident Knowledge Base Assistant · Prodapt capstone</p>
       </section>
 
       <section className="flex items-center justify-center px-6 py-12">
         <form onSubmit={submit} className="w-full max-w-sm">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-white"><BrainCircuit size={20} /></span>
+            <LogoMark size={36} />
             <span className="font-semibold text-ink">ResolveX</span>
           </div>
           <h2 className="text-2xl font-semibold tracking-tight text-ink">Sign in</h2>

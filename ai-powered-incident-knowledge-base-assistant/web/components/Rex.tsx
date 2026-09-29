@@ -2,8 +2,9 @@
 
 /* Floating Rex launcher on every page. Starts a troubleshooting conversation for a new problem; other pages can open it
    pre-filled with `window.dispatchEvent(new CustomEvent("rex:open", { detail: { message } }))`. */
-import { Bot, Loader2, Plus, X } from "lucide-react";
+import { Loader2, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { RexAvatar } from "@/components/Brand";
 import RexChat, { RexView } from "@/components/RexChat";
 import { api } from "@/lib/api";
 
@@ -49,9 +50,11 @@ export default function Rex() {
   return (
     <>
       {!open && (
-        <button onClick={() => setOpen(true)} aria-label="Open Rex"
-          className="fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-accent px-4 py-3 text-sm font-medium text-accent-ink shadow-lg transition hover:brightness-110">
-          <Bot size={18} /> Rex
+        <button onClick={() => setOpen(true)} aria-label="Ask Rex, the troubleshooter" title="Ask Rex"
+          className="group rex-pulse fixed bottom-5 right-5 z-40 rounded-full shadow-lg shadow-indigo-500/30 ring-2 ring-white/80 transition hover:scale-105 dark:ring-white/10">
+          <RexAvatar size={52} />
+          <span className="pointer-events-none absolute right-full top-1/2 mr-3 -translate-y-1/2 whitespace-nowrap rounded-md bg-ink px-2 py-1 text-xs font-medium text-bg opacity-0 shadow transition group-hover:opacity-100">
+            Ask Rex</span>
         </button>
       )}
       {open && (
@@ -59,7 +62,7 @@ export default function Rex() {
           className="fixed bottom-5 right-5 z-40 flex h-[min(640px,calc(100vh-2.5rem))] w-[min(420px,calc(100vw-2.5rem))] flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl">
           <header className="flex items-center justify-between border-b border-border px-4 py-3">
             <div className="flex items-center gap-2">
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-accent-soft text-accent-soft-ink"><Bot size={17} /></span>
+              <RexAvatar size={32} />
               <div><p className="text-sm font-semibold text-ink">Rex</p><p className="text-xs text-muted">ResolveX incident troubleshooter</p></div>
             </div>
             <div className="flex items-center gap-1">

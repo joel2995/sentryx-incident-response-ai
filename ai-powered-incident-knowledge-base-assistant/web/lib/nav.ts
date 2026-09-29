@@ -1,9 +1,9 @@
-import { BookCheck, BookPlus, BrainCircuit, FlaskConical, Gauge, LineChart, MessagesSquare, Route, ScrollText, Search, Server, Ticket, Users, Workflow } from "lucide-react";
+import { BookCheck, BookPlus, FlaskConical, Gauge, LineChart, MessageCircleQuestion, MessagesSquare, Route, ScrollText, Search, Server, Ticket, Users, Workflow } from "lucide-react";
 
 export interface NavItem { href: string; label: string; icon: typeof Search; group: string; admin?: boolean; keywords?: string }
 
 export const NAV: NavItem[] = [
-  { href: "/", label: "Ask", icon: BrainCircuit, group: "", keywords: "home search question" },
+  { href: "/", label: "Ask", icon: MessageCircleQuestion, group: "", keywords: "home search question" },
   { href: "/resolve", label: "Resolve", icon: Search, group: "Support workflow", keywords: "answer fix similar incidents" },
   { href: "/tickets", label: "Tickets", icon: Ticket, group: "Support workflow", keywords: "queue sla cases mine tier" },
   { href: "/triage", label: "Triage", icon: Route, group: "Support workflow", keywords: "classify priority route" },

@@ -1,60 +1,74 @@
 @import "tailwindcss";
 
-/* Design tokens: light defaults, dark overrides (OS preference or data-theme toggle). */
+/* ResolveX "Indigo Command" theme: cool slate neutrals, indigo actions, a deep-navy navigation rail.
+   Light defaults, dark overrides (OS preference or data-theme toggle). */
 :root {
   color-scheme: light;
-  --bg: #f9f9f7;
-  --surface: #fcfcfb;
-  --surface-2: #f3f3f0;
-  --border: #e1e0d9;
-  --ink: #0b0b0b;
-  --ink-2: #52514e;
-  --muted: #898781;
-  --accent: #2a78d6;
+  --bg: #f6f7fb;
+  --surface: #ffffff;
+  --surface-2: #f1f3f9;
+  --border: #e2e6ef;
+  --ink: #0f172a;
+  --ink-2: #475569;
+  --muted: #8591a7;
+  --accent: #4f46e5;
   --accent-ink: #ffffff;
-  --accent-soft: #eef3fb;
-  --accent-soft-ink: #1c5cab;
-  --series-1: #2a78d6;
-  --grid: #e1e0d9;
-  --good: #0ca30c;
-  --warning: #fab219;
-  --serious: #ec835a;
-  --critical: #d03b3b;
-  --sidebar: #f3f3f0;
+  --accent-soft: #eef0ff;
+  --accent-soft-ink: #3730a3;
+  --series-1: #4f46e5;
+  --grid: #e2e6ef;
+  --good: #0f9f6e;
+  --warning: #f2a516;
+  --serious: #ea7a4b;
+  --critical: #d63c4b;
+  --sidebar: #0f172a;
+  --sidebar-ink: #e2e8f0;
+  --sidebar-ink-2: #94a3b8;
+  --sidebar-hover: #1b2640;
+  --sidebar-active: #243150;
+  --sidebar-border: #1e293b;
+  --brand-from: #6366f1;
+  --brand-to: #22d3ee;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #0d0d0d;
-    --surface: #1a1a19;
-    --surface-2: #232321;
-    --border: #2c2c2a;
-    --ink: #ffffff;
-    --ink-2: #c3c2b7;
-    --muted: #898781;
-    --accent: #3987e5;
-    --accent-soft: #16263b;
-    --accent-soft-ink: #9ec5f4;
-    --series-1: #3987e5;
-    --grid: #2c2c2a;
-    --sidebar: #141413;
+    --bg: #0a0f1c;
+    --surface: #111827;
+    --surface-2: #182033;
+    --border: #253047;
+    --ink: #f1f5f9;
+    --ink-2: #b4bfd3;
+    --muted: #7c879d;
+    --accent: #6366f1;
+    --accent-soft: #1e1b4b;
+    --accent-soft-ink: #c7d2fe;
+    --series-1: #818cf8;
+    --grid: #253047;
+    --sidebar: #070b16;
+    --sidebar-hover: #121a2d;
+    --sidebar-active: #1a2440;
+    --sidebar-border: #141c2e;
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0d0d0d;
-  --surface: #1a1a19;
-  --surface-2: #232321;
-  --border: #2c2c2a;
-  --ink: #ffffff;
-  --ink-2: #c3c2b7;
-  --muted: #898781;
-  --accent: #3987e5;
-  --accent-soft: #16263b;
-  --accent-soft-ink: #9ec5f4;
-  --series-1: #3987e5;
-  --grid: #2c2c2a;
-  --sidebar: #141413;
+  --bg: #0a0f1c;
+  --surface: #111827;
+  --surface-2: #182033;
+  --border: #253047;
+  --ink: #f1f5f9;
+  --ink-2: #b4bfd3;
+  --muted: #7c879d;
+  --accent: #6366f1;
+  --accent-soft: #1e1b4b;
+  --accent-soft-ink: #c7d2fe;
+  --series-1: #818cf8;
+  --grid: #253047;
+  --sidebar: #070b16;
+  --sidebar-hover: #121a2d;
+  --sidebar-active: #1a2440;
+  --sidebar-border: #141c2e;
 }
 
 @theme inline {
@@ -70,6 +84,11 @@
   --color-accent-soft: var(--accent-soft);
   --color-accent-soft-ink: var(--accent-soft-ink);
   --color-sidebar: var(--sidebar);
+  --color-sidebar-ink: var(--sidebar-ink);
+  --color-sidebar-ink-2: var(--sidebar-ink-2);
+  --color-sidebar-hover: var(--sidebar-hover);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-border: var(--sidebar-border);
   --font-sans: "Segoe UI", ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
 }
@@ -77,3 +96,8 @@
 html, body { background: var(--bg); color: var(--ink); }
 body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
 ::selection { background: var(--accent-soft); }
+
+/* Rex launcher: a soft pulse to invite the first click */
+@keyframes rex-pulse { 0% { box-shadow: 0 0 0 0 rgb(99 102 241 / 0.45); } 70% { box-shadow: 0 0 0 12px rgb(99 102 241 / 0); } 100% { box-shadow: 0 0 0 0 rgb(99 102 241 / 0); } }
+.rex-pulse { animation: rex-pulse 2.4s ease-out 3; }
+.rail-scroll { scrollbar-width: thin; scrollbar-color: var(--sidebar-active) transparent; }
