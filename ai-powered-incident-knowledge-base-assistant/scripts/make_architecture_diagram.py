@@ -1,163 +1,313 @@
-"""Render docs/architecture.{png,jpeg,pdf}.  Usage: python scripts/make_architecture_diagram.py
+# ruff: noqa: E501  (long lines are diagram text)
+"""Render the ResolveX architecture diagram: docs/architecture.{svg,png,jpeg,pdf}.
 
-Four lanes: offline data preparation (dataset -> index/models), the online query path (question -> cited answer),
-the workflow/enterprise layer (agents, tickets, knowledge governance, feedback) and streaming / big data /
-analytics / chatbot / observability (Kafka, SQL warehouse, Rex, LangSmith).
+Usage: python scripts/make_architecture_diagram.py
+
+Cloud-architecture style (like AWS/Azure reference diagrams): solid icon tiles, a platform boundary with external
+actors and services outside it, dashed regions for the four lanes, dotted sub-groups, thin labelled connectors.
+  A  Offline   - data engineering, knowledge-base build, indexing, model training
+  B  Online    - the query service: question -> hybrid search -> grounded, cited answer
+  C  Workflow  - agents (LangGraph + A2A), tickets and escalation, knowledge governance, operational data
+  D  Streaming - Kafka events, consumers, warehouse analytics, the Rex chatbot
+Component numbers (1-29) match the component tables in Architecture_and_Design.pdf.
+
+Written as SVG (icons: lucide, ISC licence - cached in scripts/diagram_icons.json), rasterised to PNG/JPEG with sharp
+(web/node_modules, installed by `npm install`) and wrapped into a PDF with reportlab.
 """
+import html
+import json
+import subprocess
 from pathlib import Path
 
-import matplotlib
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "docs"
+ICON_CACHE = Path(__file__).with_name("diagram_icons.json")
+LUCIDE = ROOT / "web" / "node_modules" / "lucide-react" / "dist" / "esm" / "icons"
 
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.patches import FancyArrowPatch, FancyBboxPatch, Patch  # noqa: E402
-
-OUT = Path(__file__).resolve().parents[1] / "docs"
-BG, INK, INK2, EDGE = "#fcfcfb", "#0b0b0b", "#52514e", "#b9b8b0"
-FILL = {"data": "#eef3fb", "offline": "#f3f0fb", "store": "#fdf4e3", "online": "#e9f7f1", "guard": "#fdecec",
-        "agent": "#fdeef3", "ext": "#f0efec", "ui": "#eef3fb"}
-ACCENT = {"data": "#2a78d6", "offline": "#4a3aa7", "store": "#c98500", "online": "#1baf7a", "guard": "#d03b3b",
-          "agent": "#d55181", "ext": "#898781", "ui": "#2a78d6"}
-LINE_H = 2.95
-DY = 36          # lanes A-C are drawn above lane D
-OFF = {"y": DY}
-
-fig, ax = plt.subplots(figsize=(20, 16.4))
-ax.set_xlim(0, 200)
-ax.set_ylim(0, 164)
-ax.axis("off")
-fig.patch.set_facecolor(BG)
+W, H = 2400, 1600
+FONT = "Segoe UI, Inter, Arial, Helvetica, sans-serif"
+INK, INK2, MUTED, LINE = "#0f172a", "#475569", "#8591a7", "#cbd5e1"
+KIND = {  # tile colour (AWS-style category colours)
+    "user": "#2563eb", "offline": "#7c3aed", "store": "#d97706", "online": "#059669", "guard": "#dc2626",
+    "ai": "#0891b2", "agent": "#4f46e5", "stream": "#db2777", "ext": "#475569",
+}
+LEGEND = [("user", "Users & interfaces"), ("offline", "Offline processing"), ("store", "Data stores"), ("online", "Online services"),
+          ("guard", "Guardrails"), ("ai", "AI / LLM"), ("agent", "Workflow & agents"), ("stream", "Streaming"), ("ext", "External service")]
 
 
-def box(x, y, w, h, title, lines=(), kind="online", size=9.6, n=None):
-    y += OFF["y"]
-    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.4,rounding_size=1.2", fc=FILL[kind], ec=ACCENT[kind], lw=1.5))
-    label = f"{n}  {title}" if n else title
-    ax.text(x + w / 2, y + h - 2.3, label, ha="center", va="top", fontsize=size, fontweight="bold", color=INK)
-    for i, t in enumerate(lines):
-        ax.text(x + w / 2, y + h - 6.0 - i * LINE_H, t, ha="center", va="top", fontsize=7.9, color=INK2)
+# ---------------------------------------------------------------- icons (lucide, ISC)
+def load_icons(names: set[str]) -> dict:
+    cache = json.loads(ICON_CACHE.read_text()) if ICON_CACHE.exists() else {}
+    missing = [n for n in names if n not in cache]
+    if missing and LUCIDE.exists():
+        js = ("const [dir,...names]=process.argv.slice(1);const {pathToFileURL}=require('url');const path=require('path');"
+              "(async()=>{const o={};for(const n of names){try{const m=await import(pathToFileURL(path.join(dir,n+'.mjs')).href);"
+              "o[n]=m.__iconData.node.map(([t,a])=>{const {key,...r}=a;return [t,r]})}catch(e){}}process.stdout.write(JSON.stringify(o))})()")
+        out = subprocess.run(["node", "-e", js, str(LUCIDE), *missing], capture_output=True, text=True, check=True).stdout
+        cache.update(json.loads(out))
+    if missing:
+        ICON_CACHE.write_text(json.dumps(dict(sorted(cache.items())), indent=0), encoding="utf-8")
+    return cache
 
 
-def lane(x, y, w, h, label):
-    y += OFF["y"]
-    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.3,rounding_size=1.5", fc="none", ec=EDGE, lw=1, ls="--"))
-    ax.text(x + 1.5, y + h - 0.9, label, ha="left", va="top", fontsize=9.5, color=INK2, fontstyle="italic", fontweight="bold")
+svg: list[str] = []
+ICONS_USED: set[str] = set()
+ICON_CALLS: list[tuple] = []
 
 
-def arrow(p, q, label=None, color=INK2, rad=0.0, ls="-", lx=0.0, ly=1.3):
-    p, q = (p[0], p[1] + OFF["y"]), (q[0], q[1] + OFF["y"])
-    ax.add_patch(FancyArrowPatch(p, q, arrowstyle="-|>", mutation_scale=13, color=color, lw=1.4, ls=ls,
-                                 connectionstyle=f"arc3,rad={rad}"))
+def esc(t: str) -> str:
+    return html.escape(t, quote=True)
+
+
+def text(x, y, s, size=13, weight=400, color=INK2, anchor="middle"):
+    svg.append(f'<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}" fill="{color}" text-anchor="{anchor}">{esc(s)}</text>')
+
+
+def icon(name, x, y, size, color, width=2.0):
+    ICONS_USED.add(name)
+    ICON_CALLS.append((len(svg), name, x, y, size, color, width))
+    svg.append("")  # filled in once the icons are loaded
+
+
+TILE = 66
+
+
+def tile(cx, ty, num, title, subs, ico, kind, title2=None):
+    """AWS-style component: solid colour tile with a white icon, bold name and grey technology line(s) below."""
+    c = KIND[kind]
+    x = cx - TILE / 2
+    svg.append(f'<rect x="{x}" y="{ty}" width="{TILE}" height="{TILE}" rx="10" fill="{c}"/>')
+    svg.append(f'<rect x="{x}" y="{ty}" width="{TILE}" height="{TILE}" rx="10" fill="url(#sheen)"/>')
+    icon(ico, x + 15, ty + 15, 36, "#ffffff", 1.9)
+    if num:
+        w = 12 + 7.2 * len(num)
+        svg.append(f'<rect x="{x + TILE - w / 2 - 4}" y="{ty - 9}" width="{w}" height="19" rx="9.5" fill="#ffffff" stroke="{c}" stroke-width="1.4"/>')
+        text(x + TILE - 4, ty + 5, num, size=11, weight=700, color=c)
+    y = ty + TILE + 22
+    text(cx, y, title, size=14.5, weight=700, color=INK)
+    if title2:
+        y += 17
+        text(cx, y, title2, size=14.5, weight=700, color=INK)
+    for s in subs:
+        y += 17
+        text(cx, y, s, size=12.2, color=INK2)
+
+
+def actor(cx, ty, title, subs, ico="users"):
+    icon(ico, cx - 34, ty, 68, INK, 1.6)
+    y = ty + 92
+    text(cx, y, title, size=15, weight=700, color=INK)
+    for s in subs:
+        y += 17
+        text(cx, y, s, size=12.2, color=INK2)
+
+
+def region(x, y, w, h, letter, title, color):
+    """Dashed container (like an AWS 'Region'), with a flag tag."""
+    svg.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="4" fill="#ffffff" fill-opacity="0.6" stroke="{color}" stroke-width="1.6" stroke-dasharray="8 6"/>')
+    svg.append(f'<rect x="{x}" y="{y}" width="30" height="28" fill="{color}"/>')
+    text(x + 15, y + 19.5, letter, size=14, weight=700, color="#ffffff")
+    text(x + 40, y + 19.5, title, size=14, weight=700, color=color, anchor="start")
+
+
+def group(x, y, w, h, label, color="#f59e0b"):
+    """Dotted sub-group (like DAX / RDS Proxy boxes in AWS diagrams)."""
+    svg.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="{color}" fill-opacity="0.04" stroke="{color}" stroke-width="1.5" stroke-dasharray="3 4"/>')
+    text(x + 10, y + 17, label, size=11.5, weight=600, color=INK2, anchor="start")
+
+
+def box(x, y, w, h, title, ico="cloud"):
+    """Solid box for systems outside the platform (like 'Systems of Record')."""
+    svg.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="2" fill="#ffffff" stroke="{INK}" stroke-width="1.8"/>')
+    svg.append(f'<rect x="{x}" y="{y}" width="34" height="30" fill="{INK}"/>')
+    icon(ico, x + 7, y + 5, 20, "#ffffff", 2)
+    text(x + 44, y + 20, title, size=13.5, weight=700, color=INK, anchor="start")
+
+
+def line(pts, label=None, dashed=False, color="#475569", at=None, dx=0, dy=-7, anchor="middle", head=True):
+    d = "M" + " L".join(f"{px},{py}" for px, py in pts)
+    dash = ' stroke-dasharray="6 5"' if dashed else ""
+    mk = ' marker-end="url(#arrow)"' if head else ""
+    svg.append(f'<path d="{d}" fill="none" stroke="{color}" stroke-width="1.6"{dash}{mk} stroke-linejoin="round"/>')
     if label:
-        ax.text((p[0] + q[0]) / 2 + lx, (p[1] + q[1]) / 2 + ly, label, ha="center", fontsize=7.4, color=INK2,
-                bbox=dict(fc=BG, ec="none", pad=0.5))
+        i = at if at is not None else (len(pts) - 2) // 2
+        (x1, y1), (x2, y2) = pts[i], pts[i + 1]
+        tx, ty = (x1 + x2) / 2 + dx, (y1 + y2) / 2 + dy
+        tw = 6.6 * len(label) + 10
+        bx = tx - tw / 2 if anchor == "middle" else tx - 5
+        svg.append(f'<rect x="{bx}" y="{ty - 12}" width="{tw}" height="17" fill="#ffffff"/>')
+        text(tx, ty + 1, label, size=11.8, color=INK2, anchor=anchor)
 
 
-ax.text(100, 162.6, "ResolveX - AI-Powered Incident Knowledge Base Assistant  -  System Architecture (dataset → user's answer)",
-        ha="center", va="top", fontsize=15.5, fontweight="bold", color=INK)
+# ================================================================ title
+text(40, 44, "ResolveX", size=26, weight=700, color=INK, anchor="start")
+text(162, 44, "System Architecture", size=26, weight=400, color=INK2, anchor="start")
+text(40, 70, "AI-Powered Incident Knowledge Base Assistant  ·  from the provided dataset to a grounded, cited answer  ·  numbers 1-29 match Architecture_and_Design.pdf", size=14.5, color=MUTED, anchor="start")
 
-# =============================================================== A. OFFLINE
-lane(1, 85, 198, 36, "A.  OFFLINE  -  data engineering, knowledge-base build, indexing and model training  (scripts/, pipelines/)")
-box(3, 88, 27, 27, "Source data", ["Seed incident file", "(150 rows, only 7 unique)", "ServiceNow ITSM export", "(46,606 real tickets)",
-                                   "UCI incident event log", "(141k events)"], "data", n="1")
-box(34, 88, 29, 27, "Data engineering (ETL)", ["itsm_etl.py: extract → profile", "clean dates, durations, labels", "8 data-quality gates",
-                                               "→ SQLite warehouse", "→ calibration statistics", "(priority mix, SLA, durations)"], "offline", n="2")
-box(67, 88, 30, 27, "Dataset builder", ["fix duplicated / mislabelled rows", "50 failure patterns", "101 real-world root causes",
-                                        "3 writing voices per incident", "validation gates", "= 1,000-incident KB (CSV/XLSX)"], "offline", n="3")
-box(101, 88, 30, 27, "Ingestion pipeline", ["Pydantic row validation", "normalise text", "mask personal data + secrets",
-                                            "1 incident = 1 document", "(symptoms + error + cause + fix)", "content hash → incremental"], "offline", n="4")
-box(135, 106, 29, 10.5, "Embeddings", ["bge-small-en-v1.5 (384-d)"], "offline", size=9.2, n="5a")
-box(135, 96.5, 29, 8, "BM25 keyword index", ["error-code-aware tokenizer"], "offline", size=9.2, n="5b")
-box(135, 87.5, 29, 7.5, "ML training", ["triage · ETA · SLA · answer selector"], "offline", size=9.2, n="5c")
-box(168, 103, 29, 13, "Vector store", ["ChromaDB: documents,", "metadata + vectors (NumPy fallback)"], "store", n="6")
-box(168, 88, 29, 12, "Index & model store", ["BM25 · KB snapshot", "joblib models · metrics · model card"], "store")
-arrow((30, 101.5), (34, 101.5))
-arrow((63, 101.5), (67, 101.5), "calibrates")
-arrow((97, 101.5), (101, 101.5), "1,000 rows", ly=4.6)
-arrow((131, 108), (135, 110.5))
-arrow((131, 100.5), (135, 100.5))
-arrow((131, 93), (135, 91.5))
-arrow((164, 111), (168, 110))
-arrow((164, 100.5), (168, 96))
-arrow((164, 91), (168, 92))
+# ================================================================ platform boundary
+BX, BY, BW, BH = 330, 96, 1790, 1418
+svg.append(f'<rect x="{BX}" y="{BY}" width="{BW}" height="{BH}" fill="#ffffff" stroke="#64748b" stroke-width="1.6"/>')
+svg.append(f'<rect x="{BX}" y="{BY}" width="46" height="46" fill="#0f172a"/>')
+svg.append(f'<rect x="{BX + 8}" y="{BY + 8}" width="30" height="30" rx="7" fill="url(#logo)"/>')
+svg.append(f'<path d="M{BX + 15} {BY + 23} L{BX + 21} {BY + 29} L{BX + 31} {BY + 17}" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>')
+text(BX + 56, BY + 21, "ResolveX platform", size=14.5, weight=700, color=INK, anchor="start")
+text(BX + 56, BY + 38, "FastAPI microservice · Next.js 16 web app · SQLite (SQLAlchemy ORM) · ChromaDB", size=12, color=MUTED, anchor="start")
 
-# =============================================================== B. ONLINE
-lane(1, 38, 198, 44, "B.  ONLINE  -  query path: FastAPI microservice behind a Next.js 16 web app  (question → grounded, cited answer)")
-R1, H1 = 62, 16
-box(3, R1, 24, H1, "Users", ["Engineers L1 / L2 / L3", "Knowledge-base admins", "MCP & REST clients"], "ui", n="7")
-box(30, R1, 26, H1, "Next.js web app", ["sign-in · httpOnly session", "role-aware pages", "server-side API proxy"], "ui", n="8")
-box(59, R1, 26, H1, "FastAPI + access control", ["JWT roles (RBAC) · rate limit", "login throttle · audit log", "request-id logs · /metrics"], "online", n="9")
-box(88, R1, 27, H1, "Input guardrails", ["normalise · length limit", "prompt-injection refusal", "mask secrets + personal data"], "guard", n="10")
-box(118, R1, 26, H1, "Query understanding", ["self-query filters", "(P1 · production · last 3 months)", "domain query expansion"], "online", n="11")
-box(147, R1, 24, H1, "Hybrid retrieval", ["BM25 top-50 ∥ dense top-50", "metadata pre-filters"], "online", n="12")
-box(174, R1, 23, H1, "Fusion & rerank", ["RRF (k = 60)", "cross-encoder top-20", "feedback boost · diversity"], "online", n="13")
-for a, b in ((27, 30), (56, 59), (85, 88), (115, 118), (144, 147), (171, 174)):
-    arrow((a, R1 + 8), (b, R1 + 8))
+# ================================================================ outside: systems of record, users, AI assistants
+box(36, 150, 262, 318, "Systems of record", "cloud")
+tile(167, 206, "1", "Seed incident file", ["150 rows · 7 unique"], "file-spreadsheet", "ext")
+tile(167, 336, "1", "ServiceNow ITSM", ["46,606 real tickets"], "database", "ext")
+actor(167, 640, "Users", ["L1 · L2 · L3 engineers", "Knowledge-base admins"])
+actor(167, 1010, "AI assistants", ["Claude Desktop · Cursor", "(MCP clients)"], ico="bot")
 
-R2 = 41
-box(174, R2, 23, 17, "Confidence gate", ["calibrated rerank + cosine", "< 0.40 → refuse", "→ propose article"], "guard", n="14")
-box(146, R2, 25, 17, "Grounded resolver", ["prompt resolve-v1.4", "KB context sanitised", "every step cites INC-ids"], "online", n="15")
-box(117, R2, 26, 17, "LLM gateway", ["L0 cache → L1/L2 OpenRouter", "free-model chain · breaker", "L3: ML answer selector",
-                                       "egress filter (masking)"], "online", n="16")
-box(88, R2, 26, 17, "Validation & output", ["citations ⊆ retrieved (≥ 80%)", "risky steps → REVIEW REQUIRED", "fix-accuracy score",
-                                                     "optional LLM judge"], "guard", n="17")
-box(59, R2, 26, 17, "Triage & prediction", ["TF-IDF + LR ⊕ kNN category", "ITIL impact × urgency → P1-P4", "quantile GBM ETA · SLA risk"], "online", n="18")
-box(3, R2, 53, 17, "Response to the user", ["ranked similar incidents + 'why it matched' scores", "step-by-step fix, each step citing past incidents",
-                                               "likely root causes · fix accuracy · validation badges", "triage (priority, team, tier, SLA, ETA) · guardrail report"],
-    "ui", n="19")
-arrow((185.5, R1), (185.5, R2 + 17))
-arrow((174, R2 + 8.5), (171, R2 + 8.5))
-arrow((146, R2 + 8.5), (143, R2 + 8.5))
-arrow((117, R2 + 8.5), (114, R2 + 8.5))
-arrow((88, R2 + 8.5), (85, R2 + 8.5))
-arrow((59, R2 + 8.5), (56, R2 + 8.5))
-arrow((182, 88), (160, R1 + H1), "indexes + models loaded at start-up (hot-swapped after re-index)", rad=0.0, lx=-12, ly=0.2)
+# ================================================================ outside right: LLM providers, observability
+box(2152, 468, 216, 434, "LLM providers", "cloud")
+tile(2260, 540, "", "OpenAI gateway", ["gpt-4o-mini", "LLM level 1"], "cloud", "ai")
+tile(2260, 712, "", "OpenRouter", ["free models", "LLM level 2"], "cloud", "ext")
+box(2152, 1232, 216, 250, "Observability", "cloud")
+tile(2260, 1300, "29", "LangSmith", ["traces · feedback", "experiments"], "activity", "ext")
 
-# =============================================================== C. WORKFLOW / ENTERPRISE
-lane(1, 2, 198, 33, "C.  WORKFLOW & ENTERPRISE LAYER")
-box(3, 5, 46, 26, "Agent workflow (LangGraph + A2A)", ["StateGraph: retrieve_evidence → triage → resolve", "→ [validate] → L1 decide → rca → L2 decide",
-                                                       "→ L3 problem record (conditional edges)", "9 agents with Agent Cards, JSON-RPC tasks/send",
-                                                       "checkpointer · full message trace"], "agent", n="20")
-box(52, 5, 35, 26, "Tickets & escalation", ["enter at L1 (P1 / security at L2)", "duplicate detection", "escalate one tier → least-busy engineer",
-                                             "handoff packet · RCA at L2", "ITIL problem record at L3"], "agent", n="21")
-box(90, 5, 38, 26, "Knowledge governance", ["engineer proposes an article", "→ curator agent: duplicate, completeness,", "   personal data, secrets, planted text",
-                                             "→ admin approves / edits / rejects", "→ KB additions → hot re-index (seconds)"], "agent", n="22")
-box(131, 5, 32, 26, "Continuous improvement", ["votes → ranking boost", "'did the fix work?' → fix accuracy", "knowledge gaps → AI-drafted articles",
-                                               "evaluation harness · CI gate"], "agent", n="23")
-box(166, 5, 31, 26, "Stores & integrations", ["workspace.db: SQLAlchemy ORM", "+ Alembic (SQLite WAL / Postgres)", "warehouse.db (ETL + stream sink)",
-                                              "MCP server (6 tools)", "LangChain retriever + tools"], "store", n="24")
-arrow((48, R2), (62, 31), "create ticket · escalate", ls="--", color=ACCENT["agent"], lx=11, ly=0)
+# ================================================================ A - offline
+region(360, 158, 1730, 298, "A", "Offline  ·  data engineering, knowledge-base build, indexing and model training", "#7c3aed")
+ty = 236
+tile(470, ty, "2", "Data engineering", ["pandas ETL · 8 quality gates", "SQLite warehouse"], "workflow", "offline")
+tile(690, ty, "3", "Dataset builder", ["50 patterns · 101 causes", "1,000-incident KB"], "layers", "offline")
+tile(910, ty, "4", "Ingestion", ["Pydantic validation", "PII + secret masking"], "shield-check", "offline")
+group(1030, 200, 610, 236, "Indexing & training")
+tile(1130, ty, "5a", "Embeddings", ["bge-small-en-v1.5"], "binary", "offline")
+tile(1335, ty, "5b", "BM25 index", ["error-code aware"], "text-search", "offline")
+tile(1540, ty, "5c", "ML training", ["triage · ETA · SLA", "answer selector"], "brain-circuit", "offline")
+group(1690, 200, 380, 236, "Knowledge stores")
+tile(1790, ty, "6", "Vector store", ["ChromaDB"], "database", "store")
+tile(1970, ty, "6", "Index & models", ["BM25 · joblib models"], "hard-drive", "store")
+my = ty + TILE / 2
+line([(298, 250), (390, 250), (390, my), (470 - 37, my)], "raw data", at=0)
+line([(470 + 37, my), (690 - 37, my)])
+line([(690 + 37, my), (910 - 37, my)], "1,000 rows", dy=-9)
+line([(910 + 37, my), (1030, my)])
+line([(1640, my), (1690, my)])
 
-# =============================================================== D. STREAMING / ANALYTICS / COPILOT / OBSERVABILITY
-OFF["y"] = 0
-lane(1, 2, 198, 33, "D.  KAFKA · ANALYTICS · REX CHATBOT · LANGSMITH")
-box(3, 5, 40, 26, "Kafka event backbone", ["API produces domain events (keyed by ticket)", "topics: tickets · knowledge · queries ·",
-                                           "feedback · guardrails · audit · alerts · logs", "Kafka broker or local event log (default)",
-                                           "replay producer: real ServiceNow history"], "store", n="25")
-box(47, 5, 36, 26, "Consumer groups", ["warehouse sink (idempotent)", "major-incident detector (event time)", "SLA monitor: at-risk 80% · breached",
-                                       "at-least-once · committed offsets", "alerts → alerts topic → admin"], "online", n="26")
-box(87, 5, 36, 26, "Warehouse analytics (SQL)", ["46,606 real tickets · fact table", "covering indexes · ANALYZE (×13)",
-                                                 "CTEs · window functions", "scikit-learn long-running model",
-                                                 "→ Insights page"], "offline", n="27")
-box(127, 5, 35, 26, "Rex troubleshooter (chat)", ["Bayesian causes · info-gain questions", "cited steps one at a time · rule-out",
-                                                "conversation stored per ticket:", "L1 → L2/L3 catch-up → admin KB article",
-                                                "ML intents (92%) · LangGraph · guarded"], "agent", n="28")
-box(166, 5, 31, 26, "LangSmith", ["trace per question (masked)", "retrieval · triage · LLM", "LangGraph · Rex turn spans",
-                                  "feedback · experiments"], "ext", n="29")
-arrow((43, 18), (47, 18))
-arrow((83, 18), (87, 18))
-ax.text(45, 20.5, "consume", ha="center", fontsize=7.4, color=INK2)
-ax.text(85, 20.5, "sink", ha="center", fontsize=7.4, color=INK2)
-arrow((62, 5 + DY), (43, 26), "domain events", ls="--", color=ACCENT["store"], lx=9, ly=0.5)
-arrow((181, 38), (181, 31), None, ls="--", color=ACCENT["ext"])
-ax.text(183, 34.4, "spans from every stage", fontsize=7.4, color=INK2)
+# ================================================================ B - online query service
+region(360, 486, 1730, 452, "B", "Online  ·  query service: question → hybrid search → grounded, cited answer", "#059669")
+r1 = 552
+tile(470, r1, "8", "Next.js web app", ["role-aware pages", "Rex chat panel"], "monitor", "user")
+tile(650, r1, "9", "FastAPI", ["JWT roles · rate limit", "audit · /metrics"], "server", "online")
+tile(830, r1, "10", "Input guardrails", ["injection refusal", "PII masking"], "shield-alert", "guard")
+group(930, 520, 820, 186, "Hybrid search")
+tile(1025, r1, "11", "Query understanding", ["self-query filters", "query expansion"], "sparkles", "online")
+tile(1225, r1, "12", "Hybrid retrieval", ["BM25 ∥ dense vectors"], "search", "online")
+tile(1435, r1, "13", "Fusion & rerank", ["RRF · cross-encoder"], "list-ordered", "online")
+tile(1650, r1, "14", "Confidence gate", ["< 0.40 → refuse"], "gauge", "guard")
+m1 = r1 + TILE / 2
+line([(250, 680), (400, 680), (400, m1), (470 - 37, m1)], "HTTPS · sign-in", at=0, dy=-8)
+line([(470 + 37, m1), (650 - 37, m1)])
+line([(650 + 37, m1), (830 - 37, m1)])
+line([(830 + 37, m1), (930, m1)])
+r2 = 778
+group(1350, 746, 720, 178, "Grounded answer")
+tile(1990, r2, "15", "Grounded resolver", ["every step cites INC-ids"], "file-check", "ai")
+tile(1740, r2, "16", "LLM gateway", ["cache → gateway → OpenRouter", "→ ML answer selector"], "waypoints", "ai")
+tile(1480, r2, "17", "Validation", ["citations · risky steps", "fix accuracy"], "badge-check", "guard")
+tile(1170, r2, "18", "Triage & prediction", ["category · P1-P4 · team", "SLA risk · ETA"], "tags", "online")
+tile(870, r2, "19", "Response", ["ranked incidents + cited fix", "triage · validation badges"], "message-square-text", "user")
+m2 = r2 + TILE / 2
+line([(1750, m1), (1990, m1), (1990, r2 - 12)], "top evidence", at=0, dy=-8)
+line([(1990 - 37, m2), (1740 + 37, m2)])
+line([(1740 - 37, m2), (1480 + 37, m2)])
+line([(1350, m2), (1170 + 37, m2)])
+line([(1170 - 37, m2), (870 + 37, m2)])
+line([(870 - 37, m2), (400, m2), (400, 760), (250, 760)], "cited answer", at=0, dy=-8)
+# stores feed the search; the LLM gateway calls the external providers
+line([(1880, 436), (1880, 470), (1225, 470), (1225, r1 - 12)], "indexes + models (hot re-index)", at=1, dy=-7)
+line([(1740, r2 - 10), (1740, 730), (2110, 730), (2110, 706), (2152, 706)], "L1 / L2 LLM calls", at=1, dy=-7)
 
-ax.legend(handles=[Patch(fc=FILL[k], ec=ACCENT[k], label=lbl) for k, lbl in (
-    ("data", "data source / user-facing"), ("offline", "offline processing"), ("store", "storage"), ("online", "online service"),
-    ("guard", "guardrail / safety gate"), ("agent", "workflow & enterprise"), ("ext", "external service"))],
-    loc="lower center", bbox_to_anchor=(0.5, -0.03), ncol=7, frameon=False, fontsize=8.5)
+# ================================================================ C - workflow & enterprise
+region(360, 968, 1730, 236, "C", "Workflow & enterprise  ·  agents, tickets, knowledge governance, operational data", "#4f46e5")
+r3 = 1030
+tile(610, r3, "20", "Agent workflow", ["LangGraph + A2A · 9 agents"], "git-fork", "agent")
+tile(870, r3, "21", "Tickets & escalation", ["L1 → L2 → L3 · SLA timers"], "ticket", "agent")
+tile(1090, r3, "22", "Knowledge governance", ["curator agent · admin approval"], "book-check", "agent")
+tile(1300, r3, "23", "Continuous improvement", ["feedback · knowledge gaps"], "refresh-cw", "agent")
+group(1430, 1000, 640, 186, "Operational data & integrations")
+tile(1540, r3, "24", "Operational DB", ["SQLAlchemy ORM · Alembic"], "database", "store")
+tile(1760, r3, "24", "MCP server", ["6 tools (JSON-RPC)"], "plug", "store")
+tile(1970, r3, "24", "LangChain", ["retriever + tools"], "boxes", "store")
+m3 = r3 + TILE / 2
+line([(870 - 37, m3), (610 + 37, m3)], "escalate", dy=-9)
+line([(870 + 37, m3), (1090 - 37, m3)], "resolved", dy=-9)
+line([(1090 + 37, m3), (1300 - 37, m3)])
+line([(870, r2 + TILE + 60), (870, r3 - 12)], "create ticket", dx=10, dy=-36, anchor="start")
+line([(250, 1045), (345, 1045), (345, 953), (1760, 953), (1760, r3 - 12)], "tools over MCP (JSON-RPC)", at=2, dx=260, dy=-4, dashed=True)
+
+# ================================================================ D - streaming, analytics, Rex
+region(360, 1234, 1730, 262, "D", "Streaming  ·  Kafka events, consumers, warehouse analytics and the Rex chatbot", "#db2777")
+r4 = 1296
+tile(470, r4, "25", "Kafka event bus", ["topics keyed by ticket", "or local event log"], "radio-tower", "stream")
+tile(720, r4, "26", "Consumer groups", ["major-incident · SLA alerts", "warehouse sink"], "cog", "stream")
+tile(975, r4, "27", "Warehouse analytics", ["46,606 tickets · SQL ×13", "Insights page"], "chart-column", "offline")
+group(1330, 1266, 520, 214, "Rex - the troubleshooting chatbot")
+tile(1450, r4, "28", "Rex", ["Bayesian causes · questions", "cited steps · handoff"], "bot", "agent")
+tile(1700, r4, "", "Conversations", ["stored with the ticket", "L1 → L2 → L3 → admin"], "message-square-text", "store")
+m4 = r4 + TILE / 2
+line([(470 + 37, m4), (720 - 37, m4)], "consume", dy=-9)
+line([(720 + 37, m4), (975 - 37, m4)], "sink", dy=-9)
+line([(1450 + 37, m4), (1700 - 37, m4)])
+line([(870, r3 + TILE + 44), (870, 1219), (470, 1219), (470, r4 - 12)], "domain events", at=1, dy=-5, dashed=True, color="#db2777")
+line([(2090, 1380), (2152, 1380)], "traces", dy=-9, dashed=True)
+
+# ================================================================ legend
+ly = 1548
+text(330, ly + 4, "Legend", size=13.5, weight=700, color=INK, anchor="start")
+x = 400
+for k, lbl in LEGEND:
+    svg.append(f'<rect x="{x}" y="{ly - 11}" width="18" height="18" rx="4" fill="{KIND[k]}"/>')
+    text(x + 26, ly + 4, lbl, size=12.5, anchor="start")
+    x += 26 + 7.1 * len(lbl) + 26
+svg.append(f'<path d="M{x} {ly - 2} H{x + 34}" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>')
+text(x + 42, ly + 4, "request / data flow", size=12.5, anchor="start")
+x += 42 + 7.1 * 19 + 26
+svg.append(f'<path d="M{x} {ly - 2} H{x + 34}" stroke="#475569" stroke-width="1.6" stroke-dasharray="6 5" marker-end="url(#arrow)"/>')
+text(x + 42, ly + 4, "events · traces · integrations", size=12.5, anchor="start")
+
+# ================================================================ assemble
+icons = load_icons(ICONS_USED)
+for idx, name, x, y, size, color, sw in ICON_CALLS:
+    s = size / 24
+    parts = []
+    for tag, attrs in icons.get(name, []):
+        parts.append(f"<{tag} " + " ".join(f'{k.replace("_", "-")}="{esc(v)}"' for k, v in attrs.items()) + "/>")
+    svg[idx] = (f'<g transform="translate({x:.1f},{y:.1f}) scale({s:.4f})" fill="none" stroke="{color}" stroke-width="{sw / s * s:.2f}" '
+                f'stroke-linecap="round" stroke-linejoin="round">{"".join(parts)}</g>')
+
+doc = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" font-family="{FONT}">
+<defs>
+  <linearGradient id="logo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6366f1"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
+  <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.18"/><stop offset="1" stop-color="#000000" stop-opacity="0.10"/></linearGradient>
+  <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker>
+</defs>
+<rect width="{W}" height="{H}" fill="#ffffff"/>
+{chr(10).join(svg)}
+</svg>'''
 
 OUT.mkdir(exist_ok=True)
-for ext in ("png", "jpeg", "pdf"):
-    fig.savefig(OUT / f"architecture.{ext}", dpi=170, bbox_inches="tight", facecolor=fig.get_facecolor())
-print("written:", [str(OUT / f"architecture.{e}") for e in ("png", "jpeg", "pdf")])
+svg_path = OUT / "architecture.svg"
+svg_path.write_text(doc, encoding="utf-8")
+
+# ---------------------------------------------------------------- rasterise (sharp) + PDF (reportlab)
+png, jpeg = OUT / "architecture.png", OUT / "architecture.jpeg"
+js = ("const s=require('sharp');const [src,png,jpg]=process.argv.slice(1);"
+      "(async()=>{await s(src,{density:144}).png({compressionLevel:9}).toFile(png);"
+      "await s(src,{density:144}).flatten({background:'#ffffff'}).jpeg({quality:92,mozjpeg:true}).toFile(jpg);})()"
+      ".catch(e=>{console.error(e);process.exit(1)});")
+subprocess.run(["node", "-e", js, str(svg_path), str(png), str(jpeg)], cwd=ROOT / "web", check=True)
+
+from reportlab.lib.units import mm  # noqa: E402
+from reportlab.pdfgen import canvas  # noqa: E402
+
+pdf_w = 420 * mm                                  # A3 landscape width, height follows the diagram's aspect ratio
+pdf_h = pdf_w * H / W
+c = canvas.Canvas(str(OUT / "architecture.pdf"), pagesize=(pdf_w, pdf_h))
+c.setTitle("ResolveX - System Architecture")
+c.drawImage(str(png), 0, 0, width=pdf_w, height=pdf_h)
+c.save()
+print("written:", [str(p) for p in (svg_path, png, jpeg, OUT / "architecture.pdf")])
