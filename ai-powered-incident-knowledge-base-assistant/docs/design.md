@@ -12,7 +12,7 @@ This document explains **why** the system is built the way it is. It is the comp
 | Answers must be trustworthy | Grounded prompt, mandatory citations, rule-based and LLM validation, OOD refusal |
 | The service must not break when the LLM does | 4-level fallback: LLM chain, then a trained ML answer selector that serves documented fixes |
 | Runs on a laptop CPU for the demo, no paid infrastructure | Small local models (bge-small 33M params, MiniLM cross-encoder 22M), ChromaDB embedded, SQLite |
-| Another person must be able to run it | One-command setup, auto-build of indexes and models on first start, Docker, tests |
+| Another person must be able to run it | One-command setup, auto-build of indexes and models on first start, tests, CI |
 
 ## 2. Data
 **Decision: rebuild the knowledge base instead of indexing the 150-row file as-is.**

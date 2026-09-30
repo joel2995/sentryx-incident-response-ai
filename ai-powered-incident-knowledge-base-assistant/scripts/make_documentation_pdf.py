@@ -1,14 +1,17 @@
 # ruff: noqa: E501  (long lines are prose shown in the PDF)
-"""Build docs/ResolveX_Documentation.pdf - the complete project documentation in one PDF.
+"""Build the ResolveX PDFs from the project's Markdown documents (so they always match the docs):
 
-The chapters are rendered from the project's Markdown documents (README, SETUP, design, data, AI components, models,
-streaming, evaluation, API, RUN_GUIDE, TESTING_GUIDE), so the PDF always matches the docs: edit the Markdown, rerun this.
+  docs/ResolveX_Documentation.pdf   complete documentation (README, design, data, AI, models, streaming, evaluation, API,
+                                    SETUP, RUN_GUIDE, TESTING_GUIDE)
+  docs/ResolveX_Testing_Guide.pdf   the testing guide on its own (TESTING_GUIDE.md), for testers
 
-Usage: python scripts/make_architecture_diagram.py && python scripts/make_documentation_pdf.py
+Usage: python scripts/make_documentation_pdf.py            (both)
+       python scripts/make_documentation_pdf.py testing    (only the testing guide)
 """
 import datetime as dt
 import html
 import re
+import sys
 from pathlib import Path
 
 from reportlab.lib import colors
@@ -34,6 +37,7 @@ from reportlab.platypus.tableofcontents import TableOfContents
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "ResolveX_Documentation.pdf"
+TESTING_OUT = ROOT / "docs" / "ResolveX_Testing_Guide.pdf"
 DIAGRAM = ROOT / "docs" / "architecture.png"
 
 # ---------------------------------------------------------------- fonts (Segoe UI on Windows, Helvetica elsewhere)
@@ -135,7 +139,22 @@ def md_table(lines: list[str]) -> list:
     raw = [max(min(len(re.sub(r"[*`\\]", "", r[i])), 70) for r in rows) for i in range(n)]
     weights = [max(w, 5) ** 0.8 for w in raw]
     widths = [W * w / sum(weights) for w in weights]
-    widths = [max(x, 11 * mm) for x in widths]
+    # never break a word: each column is at least as wide as its longest word (code words use the mono font)
+    def word_w(cell: str) -> float:
+        best = 0.0
+        for code in re.findall(r"`([^`]+)`", cell):
+            best = max([best] + [pdfmetrics.stringWidth(w, MONO, 8.3) for w in code.split()])
+        plain = re.sub(r"`[^`]+`|[*\\]", " ", cell)
+        return max([best] + [pdfmetrics.stringWidth(w, BOLD, 7.9) for w in plain.split()])
+    need = [min(max(word_w(r[i]) for r in rows) + 9, W * 0.45) for i in range(n)]
+    for _ in range(3):
+        widths = [max(x, nd, 9 * mm) for x, nd in zip(widths, need)]
+        extra = sum(widths) - W
+        if extra <= 0.5:
+            break
+        slack = [max(x - nd, 0) for x, nd in zip(widths, need)]  # shrink only the columns that have room
+        total = sum(slack) or 1
+        widths = [x - extra * sl / total for x, sl in zip(widths, slack)]
     widths = [x * W / sum(widths) for x in widths]
     data = [[Para(inline(c), S["cellh" if i == 0 else "cell"]) for c in r] for i, r in enumerate(rows)]
     t = Table(data, colWidths=widths, repeatRows=1)
@@ -164,8 +183,8 @@ def md_quote(lines: list[str]) -> list:
     return [t, Spacer(1, 6)]
 
 
-def render(md: str, shift: int = 0) -> list:
-    """Markdown text -> flowables. `shift` demotes headings (## -> h2 + shift)."""
+def render(md: str, shift: int = 0, allow_h1: bool = False) -> list:
+    """Markdown text -> flowables. `shift` moves heading levels (## -> h2 + shift); `allow_h1` lets them reach h1."""
     out: list = []
     lines = md.splitlines()
     i, para = 0, []
@@ -208,8 +227,8 @@ def render(md: str, shift: int = 0) -> list:
             level = min(len(m.group(1)) + shift, 4)
             text = re.sub(r"\s*\{#.*\}$", "", m.group(2))
             if level <= 1:
-                level = 2
-            out.append(CondPageBreak(30 * mm))
+                level = 1 if allow_h1 else 2
+            out.append(CondPageBreak(70 * mm if level == 1 else 30 * mm))
             out.append(Para(inline(text), S[f"h{level}"]))
             i += 1
             continue
@@ -266,6 +285,8 @@ def drop_sections(md: str, unwanted: list[str], level: str = "##") -> str:
 
 # ---------------------------------------------------------------- document
 class Doc(BaseDocTemplate):
+    header = "Complete Project Documentation"
+
     def afterFlowable(self, f):
         if isinstance(f, Paragraph) and f.style.name in ("h1", "h2"):
             text = re.sub(r"<[^>]+>", "", f.getPlainText())
@@ -273,112 +294,31 @@ class Doc(BaseDocTemplate):
             self.canv.bookmarkPage(key)
             level = 0 if f.style.name == "h1" else 1
             self.canv.addOutlineEntry(text, key, level=level, closed=level > 0)
-            if level == 0 or getattr(self, "toc_h2", True):
-                self.notify("TOCEntry", (level, text, self.page, key))
+            self.notify("TOCEntry", (level, text, self.page, key))
 
 
-story: list = []
-CHAPTER = [0]
-
-
-def chapter(title: str, intro: str | None = None):
-    CHAPTER[0] += 1
+def cover_page(story: list, title: str, topics: str) -> None:
+    story.append(Spacer(1, 62 * mm))
+    story.append(Paragraph('Resolve<font color="#67e8f9">X</font>', S["cover_title"]))
+    story.append(Spacer(1, 4))
+    story.append(Paragraph("AI-Powered Incident Knowledge Base Assistant", S["cover_sub"]))
+    story.append(Spacer(1, 3))
+    story.append(Paragraph(title, ParagraphStyle("c3", parent=S["cover_sub"], fontName=BOLD, textColor=colors.white)))
+    story.append(Spacer(1, 16 * mm))
+    story.append(Paragraph(topics, S["cover_small"]))
+    story.append(Spacer(1, 50 * mm))
+    story.append(Paragraph(f"Prodapt capstone, Project 1 · Version 1.0 · {dt.date.today():%d %B %Y}<br/>"
+                           "Repository: github.com/joel2995/AI-Powered-Incident-Knowledge-Base-Assistant", S["cover_small"]))
+    story.append(NextPageTemplate("portrait"))
     story.append(PageBreak())
-    story.append(Paragraph(f"{CHAPTER[0]}. {title}", S["h1"]))
-    if intro:
-        story.append(Paragraph(inline(intro), S["lead"]))
 
 
-# ---- cover
-story.append(Spacer(1, 62 * mm))
-story.append(Paragraph('Resolve<font color="#67e8f9">X</font>', S["cover_title"]))
-story.append(Spacer(1, 4))
-story.append(Paragraph("AI-Powered Incident Knowledge Base Assistant", S["cover_sub"]))
-story.append(Spacer(1, 3))
-story.append(Paragraph("Complete Project Documentation", ParagraphStyle("c3", parent=S["cover_sub"], fontName=BOLD, textColor=colors.white)))
-story.append(Spacer(1, 16 * mm))
-story.append(Paragraph("Overview · Architecture and design · Data · AI components · Models · Streaming and analytics · Evaluation · "
-                       "API · Setup · Operations · Testing", S["cover_small"]))
-story.append(Spacer(1, 50 * mm))
-story.append(Paragraph(f"Prodapt capstone, Project 1 · Version 1.0 · {dt.date.today():%d %B %Y}<br/>"
-                       "Repository: github.com/joel2995/AI-Powered-Incident-Knowledge-Base-Assistant", S["cover_small"]))
-story.append(NextPageTemplate("portrait"))
-story.append(PageBreak())
-
-# ---- document information + contents
-story.append(Paragraph("About this document", S["fh2"]))
-story += render("""This PDF is the complete documentation of **ResolveX**, the AI-Powered Incident Knowledge Base Assistant, and its troubleshooting
-chatbot **Rex**. It is generated from the project's Markdown documents by `scripts/make_documentation_pdf.py`, so it always matches them.
-
-| Chapter | Source | Audience |
-|---|---|---|
-| 1 Project overview | README.md | Everyone |
-| 2 Architecture and design | docs/architecture.png, docs/design.md | Reviewers, developers |
-| 3 Data preparation | docs/data_preparation.md | Data / ML |
-| 4 AI components and Rex | docs/ai_components.md | Developers |
-| 5 Models | docs/model_selection.md, docs/model_card.md | Data / ML |
-| 6 Streaming and analytics | docs/streaming_and_analytics.md | Data engineering |
-| 7 Evaluation | docs/evaluation.md | Reviewers |
-| 8 API reference | docs/api.md | Integrators |
-| 9 Setup guide | SETUP.md | New users |
-| 10 Operations guide | RUN_GUIDE.md | Operators, admins |
-| 11 Testing guide | TESTING_GUIDE.md | Testers |
-| Appendix | README.md (structure, configuration, data) | Developers |
-""")
-story.append(Paragraph("Contents", S["fh2"]))
-toc = TableOfContents()
-toc.levelStyles = [S["toc1"], S["toc2"]]
-toc.dotsMinLevel = 0
-story.append(toc)
-
-readme = read("README.md")
-
-# 1 overview
-chapter("Project overview", "ResolveX helps IT-support teams resolve recurring incidents in minutes: cited fixes from past incidents, triage, "
-        "L1 → L2 → L3 escalation with complete handoffs, the Rex troubleshooting chatbot, and knowledge that grows from every solved ticket.")
-story += render(sections(readme, ["1.", "2.", "3.", "4.", "5.", "6.", "7."]))
-
-# 2 architecture
-story.append(NextPageTemplate("landscape"))
-chapter("Architecture and design", "How data flows from the provided dataset to the response to a user's query (lanes A-D). "
-        "The design sections that follow explain each decision and the alternatives considered.")
-if DIAGRAM.exists():
-    img = Image(str(DIAGRAM))
-    lw, lh = landscape(A4)
-    scale = min((lw - 28 * mm) / img.imageWidth, (lh - 70 * mm) / img.imageHeight)
-    img.drawWidth, img.drawHeight = img.imageWidth * scale, img.imageHeight * scale
-    story.append(img)
-story.append(NextPageTemplate("portrait"))
-story.append(PageBreak())
-story += render(body_of(read("docs/design.md")))
-
-# 3-8 topic chapters
-for title, path, intro in [
-    ("Data preparation", "docs/data_preparation.md", None),
-    ("AI components and Rex", "docs/ai_components.md", None),
-    ("Models", "docs/model_selection.md", None),
-]:
-    chapter(title, intro)
-    story += render(body_of(read(path)))
-story.append(Paragraph("Model card", S["h2"]))
-story += render(body_of(read("docs/model_card.md")), shift=1)
-for title, path in [("Streaming and analytics", "docs/streaming_and_analytics.md"), ("Evaluation", "docs/evaluation.md"),
-                    ("API reference", "docs/api.md")]:
-    chapter(title)
-    story += render(body_of(read(path)))
-
-# 9-11 guides
-chapter("Setup guide", "From a fresh machine to a running application, for a new user.")
-story += render(body_of(read("SETUP.md")))
-chapter("Operations guide", "Roles and escalation, configuration, MCP, evaluation, Docker, Kafka and LangSmith.")
-story += render(drop_sections(body_of(read("RUN_GUIDE.md")), ["3.", "4.", "5.", "10."]))
-chapter("Testing guide", "Every feature with the exact input and the expected result, including Rex for L1, L2, L3 and admins.")
-story += render(body_of(read("TESTING_GUIDE.md")).replace("## Contents", "## Sections", 1))
-
-# appendix
-story.append(PageBreak())
-story.append(Paragraph("Appendix: project structure, configuration and data", S["h1"]))
-story += render(sections(readme, ["10.", "11.", "12.", "13.", "14.", "Acknowledgements"]))
+def contents(story: list) -> None:
+    story.append(Paragraph("Contents", S["fh2"]))
+    toc = TableOfContents()
+    toc.levelStyles = [S["toc1"], S["toc2"]]
+    toc.dotsMinLevel = 0
+    story.append(toc)
 
 
 # ---------------------------------------------------------------- page templates
@@ -421,7 +361,7 @@ def page(canvas, doc):
     canvas.drawString(18 * mm, h - 4.8 * mm, "ResolveX")
     canvas.setFont(BODY, 8)
     canvas.setFillColor(colors.HexColor("#94a3b8"))
-    canvas.drawRightString(w - 18 * mm, h - 4.8 * mm, "Complete Project Documentation")
+    canvas.drawRightString(w - 18 * mm, h - 4.8 * mm, doc.header)
     canvas.setFillColor(MUTED)
     canvas.drawString(18 * mm, 9 * mm, "ResolveX - AI-Powered Incident Knowledge Base Assistant")
     canvas.drawRightString(w - 18 * mm, 9 * mm, f"Page {doc.page}")
@@ -430,14 +370,122 @@ def page(canvas, doc):
     canvas.restoreState()
 
 
-pw, ph = A4
-lw, lh = landscape(A4)
-doc = Doc(str(OUT), pagesize=A4, title="ResolveX - Complete Project Documentation", author="ResolveX project",
-          subject="AI-Powered Incident Knowledge Base Assistant: architecture, design, data, AI, evaluation, API, setup, operations, testing")
-doc.addPageTemplates([
-    PageTemplate("cover", [Frame(20 * mm, 20 * mm, pw - 40 * mm, ph - 40 * mm, id="c")], onPage=cover, pagesize=A4),
-    PageTemplate("portrait", [Frame(20 * mm, 17 * mm, pw - 40 * mm, ph - 30 * mm, id="p")], onPage=page, pagesize=A4),
-    PageTemplate("landscape", [Frame(14 * mm, 15 * mm, lw - 28 * mm, lh - 26 * mm, id="l")], onPage=page, pagesize=landscape(A4)),
-])
-doc.multiBuild(story)
-print(f"written {OUT}  ({doc.page} pages)")
+def write(path: Path, story: list, header: str, title: str, subject: str) -> None:
+    pw, ph = A4
+    lw, lh = landscape(A4)
+    doc = Doc(str(path), pagesize=A4, title=title, author="ResolveX project", subject=subject)
+    doc.header = header
+    doc.addPageTemplates([
+        PageTemplate("cover", [Frame(20 * mm, 20 * mm, pw - 40 * mm, ph - 40 * mm, id="c")], onPage=cover, pagesize=A4),
+        PageTemplate("portrait", [Frame(20 * mm, 17 * mm, pw - 40 * mm, ph - 30 * mm, id="p")], onPage=page, pagesize=A4),
+        PageTemplate("landscape", [Frame(14 * mm, 15 * mm, lw - 28 * mm, lh - 26 * mm, id="l")], onPage=page, pagesize=landscape(A4)),
+    ])
+    doc.multiBuild(story)
+    print(f"written {path}  ({doc.page} pages)")
+
+
+# ---------------------------------------------------------------- 1. complete documentation
+def build_documentation() -> None:
+    story: list = []
+    n = [0]
+
+    def chapter(title: str, intro: str | None = None):
+        n[0] += 1
+        story.append(PageBreak())
+        story.append(Paragraph(f"{n[0]}. {title}", S["h1"]))
+        if intro:
+            story.append(Paragraph(inline(intro), S["lead"]))
+
+    cover_page(story, "Complete Project Documentation",
+               "Overview · Architecture and design · Data · AI components · Models · Streaming and analytics · Evaluation · "
+               "API · Setup · Operations · Testing")
+    story.append(Paragraph("About this document", S["fh2"]))
+    story += render("""This PDF is the complete documentation of **ResolveX**, the AI-Powered Incident Knowledge Base Assistant, and its troubleshooting
+chatbot **Rex**. It is generated from the project's Markdown documents by `scripts/make_documentation_pdf.py`, so it always matches them.
+The testing guide is also available on its own: `docs/ResolveX_Testing_Guide.pdf`.
+
+| Chapter | Source | Audience |
+|---|---|---|
+| 1 Project overview | README.md | Everyone |
+| 2 Architecture and design | docs/architecture.png, docs/design.md | Reviewers, developers |
+| 3 Data preparation | docs/data_preparation.md | Data / ML |
+| 4 AI components and Rex | docs/ai_components.md | Developers |
+| 5 Models | docs/model_selection.md, docs/model_card.md | Data / ML |
+| 6 Streaming and analytics | docs/streaming_and_analytics.md | Data engineering |
+| 7 Evaluation | docs/evaluation.md | Reviewers |
+| 8 API reference | docs/api.md | Integrators |
+| 9 Setup guide | SETUP.md | New users |
+| 10 Operations guide | RUN_GUIDE.md | Operators, admins |
+| 11 Testing guide | TESTING_GUIDE.md | Testers |
+| Appendix | README.md (structure, configuration, data) | Developers |
+""")
+    contents(story)
+    readme = read("README.md")
+
+    chapter("Project overview", "ResolveX helps IT-support teams resolve recurring incidents in minutes: cited fixes from past incidents, triage, "
+            "L1 → L2 → L3 escalation with complete handoffs, the Rex troubleshooting chatbot, and knowledge that grows from every solved ticket.")
+    story += render(sections(readme, ["1.", "2.", "3.", "4.", "5.", "6.", "7."]))
+
+    story.append(NextPageTemplate("landscape"))
+    chapter("Architecture and design", "How data flows from the provided dataset to the response to a user's query (lanes A-D). "
+            "The design sections that follow explain each decision and the alternatives considered.")
+    if DIAGRAM.exists():
+        img = Image(str(DIAGRAM))
+        lw, lh = landscape(A4)
+        scale = min((lw - 28 * mm) / img.imageWidth, (lh - 70 * mm) / img.imageHeight)
+        img.drawWidth, img.drawHeight = img.imageWidth * scale, img.imageHeight * scale
+        story.append(img)
+    story.append(NextPageTemplate("portrait"))
+    story.append(PageBreak())
+    story += render(body_of(read("docs/design.md")))
+
+    for title, path in [("Data preparation", "docs/data_preparation.md"), ("AI components and Rex", "docs/ai_components.md"),
+                        ("Models", "docs/model_selection.md")]:
+        chapter(title)
+        story += render(body_of(read(path)))
+    story.append(Paragraph("Model card", S["h2"]))
+    story += render(body_of(read("docs/model_card.md")), shift=1)
+    for title, path in [("Streaming and analytics", "docs/streaming_and_analytics.md"), ("Evaluation", "docs/evaluation.md"),
+                        ("API reference", "docs/api.md")]:
+        chapter(title)
+        story += render(body_of(read(path)))
+
+    chapter("Setup guide", "From a fresh machine to a running application, for a new user.")
+    story += render(body_of(read("SETUP.md")))
+    chapter("Operations guide", "Roles and escalation, configuration, MCP, evaluation, Kafka and LangSmith.")
+    story += render(drop_sections(body_of(read("RUN_GUIDE.md")), ["3.", "4.", "5.", "10."]))
+    chapter("Testing guide", "Every feature with the exact input and the expected result, including Rex for L1, L2, L3 and admins.")
+    story += render(drop_sections(body_of(read("TESTING_GUIDE.md")), ["Contents"]))
+
+    story.append(PageBreak())
+    story.append(Paragraph("Appendix: project structure, configuration and data", S["h1"]))
+    story += render(sections(readme, ["10.", "11.", "12.", "13.", "14.", "Acknowledgements"]))
+    write(OUT, story, "Complete Project Documentation", "ResolveX - Complete Project Documentation",
+          "AI-Powered Incident Knowledge Base Assistant: architecture, design, data, AI, evaluation, API, setup, operations, testing")
+
+
+# ---------------------------------------------------------------- 2. testing guide on its own
+def build_testing_guide() -> None:
+    story: list = []
+    cover_page(story, "Testing Guide - check every feature",
+               "30-minute tour · Sign-in and roles · Ask and Resolve · 30 plain-English questions · Tickets and escalation · "
+               "Rex chatbot script · Knowledge base · Admin · LLM gateway and fallback · MCP · API · Database · Kafka · LangSmith · LangGraph")
+    md = body_of(read("TESTING_GUIDE.md"))
+    intro, rest = md.split("\n## ", 1)
+    story.append(Paragraph("How to use this guide", S["fh2"]))
+    story += render(intro)
+    story += render("""- Every check gives the **exact input** (in `code` font - copy it as is) and the **result to expect**. Tick ☐ when it matches.
+- Accounts: `l1.engineer`, `l2.engineer`, `l3.engineer` and `admin` (passwords in your `.env`). Commands run in PowerShell from the
+  project root with the virtual environment active, unless marked **(Git Bash)**.
+- Source: `TESTING_GUIDE.md` in the repository (this PDF is generated from it by `scripts/make_documentation_pdf.py`).""")
+    contents(story)
+    story.append(PageBreak())
+    story += render(drop_sections("## " + rest, ["Contents"]), shift=-1, allow_h1=True)
+    write(TESTING_OUT, story, "Testing Guide", "ResolveX - Testing Guide",
+          "Step-by-step test plan for every feature of ResolveX, with plain-English inputs and expected results")
+
+
+if __name__ == "__main__":
+    if "testing" not in sys.argv[1:]:
+        build_documentation()
+    build_testing_guide()

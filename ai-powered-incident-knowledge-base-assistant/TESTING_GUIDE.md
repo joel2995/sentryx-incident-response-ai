@@ -1,8 +1,8 @@
 # ResolveX Testing Guide: How to Check Every Feature
 
-The complete test plan for **ResolveX** (the AI-Powered Incident Knowledge Base Assistant): every page, the **Rex** chatbot, the **LLM** (OpenAI gateway + OpenRouter + ML fallback), **LangGraph** agents, **Kafka** events, **LangSmith** traces, the database, MCP and Docker. Each check gives the **exact input** and the **result to expect**. Work through it top to bottom: the sections build on each other (for example, tickets created in section 5 are escalated in section 6, and Rex continues them in section 8).
+The complete test plan for **ResolveX** (the AI-Powered Incident Knowledge Base Assistant): every page, the **Rex** chatbot, the **LLM** (OpenAI gateway + OpenRouter + ML fallback), **LangGraph** agents, **Kafka** events, **LangSmith** traces, the database and MCP. Each check gives the **exact input** and the **result to expect**. Work through it top to bottom: the sections build on each other (for example, tickets created in section 5 are escalated in section 6, and Rex continues them in section 8).
 
-- Setup and configuration details are in [RUN_GUIDE.md](RUN_GUIDE.md). Architecture: [Architecture_and_Design.pdf](Architecture_and_Design.pdf). A plain-language walkthrough for non-developers: [docs/Tester_Walkthrough.pdf](docs/Tester_Walkthrough.pdf).
+- Printable version: [docs/ResolveX_Testing_Guide.pdf](docs/ResolveX_Testing_Guide.pdf) (regenerate with `python scripts/make_documentation_pdf.py testing`). Setup and configuration details are in [RUN_GUIDE.md](RUN_GUIDE.md). Architecture: [Architecture_and_Design.pdf](Architecture_and_Design.pdf). A plain-language walkthrough for non-developers: [docs/Tester_Walkthrough.pdf](docs/Tester_Walkthrough.pdf).
 - Commands are for **Windows PowerShell** from the project root, with the venv activated, unless marked **(Git Bash)**.
 - Tick each box as you go.
 
@@ -21,8 +21,8 @@ The complete test plan for **ResolveX** (the AI-Powered Incident Knowledge Base 
 | 3 | Sign-in, roles and the ResolveX UI | 12 | MCP server |
 | 4 | Ask and Resolve · **4A plain-English question library** | 13 | API-level checks |
 | 5 | Triage and tickets | 14 | Database (ORM + Alembic), **Kafka**, **LangSmith**, **LangGraph** |
-| 6 | Escalation L1 → L2 → L3 | 15 | Docker |
-| 7 | Resolve a ticket and learn | 16 | Final sign-off against the brief |
+| 6 | Escalation L1 → L2 → L3 | 15 | Final sign-off against the brief |
+| 7 | Resolve a ticket and learn | | |
 | **8** | **Rex, the troubleshooting chatbot** (L1, L2, L3, admin, guardrails, API, **8.8 copy-paste script**) | 11 | **LLM: gateway → OpenRouter → ML fallback** |
 
 ---
@@ -105,7 +105,7 @@ One pass through the most important features. Details for each step are in the s
 |---|---|---|---|---|
 | 1.1 | Python environment | `python -c "import fastapi, sqlalchemy, alembic, chromadb, sentence_transformers, rank_bm25, langgraph; print('ok')"` | Prints `ok` | ☐ |
 | 1.2 | Code quality (lint) | `python -m ruff check app tests scripts pipelines mcp_server` | `All checks passed!` | ☐ |
-| 1.3 | **Automated test suite** | `pytest -p no:logging` | **103 passed** (6-8 min). Uses a temporary database and a fake LLM transport: never touches your data or quota | ☐ |
+| 1.3 | **Automated test suite** | `pytest -p no:logging` | **109 passed** (6-8 min). Uses a temporary database and a fake LLM transport: never touches your data or quota | ☐ |
 | 1.4 | **Data engineering (ETL)** | `python -m pipelines.itsm_etl` | JSON with `"rows_in": 46606`, `"negative_durations_nulled": 3811`, `"close_before_open_nulled": 3897`, `"quality_gates_failed": []` | ☐ |
 | 1.5 | ETL report | Open `reports/data_quality_itsm.md` | Cleaning log, **8 quality gates all PASS**, calibration stats, reopen rate 0.049 real vs 0.052 KB | ☐ |
 | 1.6 | Warehouse loaded | `python -c "import sqlite3; c=sqlite3.connect('storage/warehouse.db'); print([(t, c.execute(f'select count(*) from {t}').fetchone()[0]) for t in ['itsm_clean','dq_checks','profile','calibration']])"` | `[('itsm_clean', 46606), ('dq_checks', 8), ('profile', 25), ('calibration', 10)]` | ☐ |
@@ -582,8 +582,7 @@ Invoke-RestMethod -Method Post http://localhost:8000/api/v1/triage -Headers $H -
 | 14.2.5 | **Consumer group + alerts** | `python -m app.streaming.consumers --clock event` | About **117 major-incident alerts** and **~1,592 SLA breaches**; run it again → `events: 0` (offsets committed, nothing processed twice) | ☐ |
 | 14.2.6 | Admin card | Admin → System → *Event streaming* | Backend (local event log or *Kafka connected*), topic sizes, **consumer lag 0**, alert counts, latest alerts | ☐ |
 | 14.2.7 | Kafka down = no outage | `.env` `EVENT_BUS=kafka` with no broker → restart → ask a question | Answers still work; System shows *Kafka down - local event log* | ☐ |
-| 14.2.8 | **Real Kafka** (Docker Desktop running) | `docker compose up -d kafka` → `.env` `EVENT_BUS=kafka` → restart API → second terminal: `python -m app.streaming.consumers --follow` → create a ticket in the web app | System shows *Kafka connected · localhost:9092*; the consumer terminal processes the `ticket.created` event within seconds | ☐ |
-| 14.2.9 | Kafka UI (optional) | `docker compose --profile streaming up -d kafka-ui` → http://localhost:8080 | Topics `incident-kb.*`, messages, consumer group lag | ☐ |
+| 14.2.8 | **Real Kafka** (optional, needs a broker) | In `.env`: `EVENT_BUS=kafka` and `KAFKA_BOOTSTRAP_SERVERS=<your broker>` → restart API → second terminal: `python -m app.streaming.consumers --follow` → create a ticket in the web app | System shows *Kafka connected*; the consumer processes the `ticket.created` event within seconds | ☐ |
 
 ### 14.3 LangSmith tracing
 **In plain English:** LangSmith records each request as a **trace**: a timeline of every step (search, triage, LLM call, agents, Rex) with timings and results. Personal data is masked before upload. Ratings (👍/👎) are attached to the trace of the answer they rate.
@@ -613,17 +612,7 @@ Invoke-RestMethod -Method Post http://localhost:8000/api/v1/triage -Headers $H -
 
 ---
 
-## 15. Docker (optional)
-
-| # | Check | Steps | Expected result | ✓ |
-|---|---|---|---|---|
-| 15.1 | Build and run | Stop local servers → `docker compose up --build -d` | kafka, api, stream-consumer, web; `kafka`, `api`, `web` **healthy**; web :3100, API :8000 | ☐ |
-| 15.2 | Smoke test on containers | `bash scripts/smoke_test.sh http://localhost:8000` | 11 passed | ☐ |
-| 15.3 | Non-root | `docker compose exec api whoami` | `appuser` | ☐ |
-
----
-
-## 16. Final sign-off checklist (maps to the brief)
+## 15. Final sign-off checklist (maps to the brief)
 
 | Brief requirement | Verified by | ✓ |
 |---|---|---|
@@ -644,6 +633,6 @@ Invoke-RestMethod -Method Post http://localhost:8000/api/v1/triage -Headers $H -
 | Task 5: design decisions and trade-offs | `docs/design.md`, `docs/model_selection.md` | ☐ |
 | Task 5: runnable code + README | `README.md`, `RUN_GUIDE.md`, this guide | ☐ |
 | Syllabus: LLM via the OpenAI gateway + fallback chain, ML fallback, chatbot, Kafka, LangChain / LangGraph / LangSmith, SQL + ORM | §11, §8, §14.2-14.4, 6.6, 1.9 | ☐ |
-| Extras: roles + audit, KB governance + curator agent, MCP, ETL + warehouse, Alembic, Linux scripts, Docker | §3, §9, §10, §12, §14.1, 2.4, §15 | ☐ |
+| Extras: roles + audit, KB governance + curator agent, MCP, ETL + warehouse, Alembic, Linux/PowerShell scripts | §3, §9, §10, §12, §14.1, 2.4 | ☐ |
 
 **If something fails:** see *Troubleshooting* in `RUN_GUIDE.md`, then the API log (`storage/logs/api.log` or the uvicorn terminal). Every request logs a `request_id` matching the `X-Request-ID` response header.

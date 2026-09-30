@@ -91,8 +91,9 @@ async def incident(incident_id: str):
     row = df[df["incident_id"] == incident_id]
     if row.empty:
         raise HTTPException(404, "Incident not found")
-    r = row.drop(columns=["document", "content_hash", "opened_ts"]).iloc[0].to_dict()
-    return {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in r.items()}
+    r = row.drop(columns=["document", "content_hash", "opened_ts"]).iloc[0]
+    r = r.astype(object).where(r.notna(), None).to_dict()  # empty fields (NaN / NaT) -> null: NaN is not valid JSON
+    return {k: (v.isoformat() if hasattr(v, "isoformat") else v.item() if hasattr(v, "item") else v) for k, v in r.items()}
 
 
 @router.get("/stats", summary="Knowledge-base and model statistics")

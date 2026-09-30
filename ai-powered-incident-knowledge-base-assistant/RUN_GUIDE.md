@@ -19,7 +19,7 @@ All commands run from the **project root** (`ai-powered-incident-knowledge-base-
 | ML models | scikit-learn in `storage/models/` | – | `python scripts/train_models.py` |
 | LLM | OpenRouter (free models) with a fallback chain | – | Key in `.env` |
 | MCP server | JSON-RPC over stdio | – | `python -m mcp_server.server` |
-| Event streaming | Kafka producer in the API + consumer groups (local event log without a broker) | 9092 | `docker compose up -d kafka` (optional) |
+| Event streaming | Kafka producer in the API + consumer groups (local event log without a broker) | 9092 | Local event log by default; any Kafka broker via `EVENT_BUS=kafka` (optional) |
 | Rex (troubleshooting chatbot) | Bayesian diagnosis + guided steps + ML intent classifier + LangGraph turn graph; conversations stored per ticket | – | Starts with the API |
 
 **Models** (all free; chosen by benchmark, see `docs/model_selection.md`):
@@ -88,7 +88,6 @@ The **admin** then reviews it in *Knowledge base → Approval queue*, can **edit
 - **Node.js 20+** (includes npm): check with `node -v`.
 - **Internet on first run**: downloads ~200 MB of models from Hugging Face and npm packages.
 - **OpenRouter API key** (optional but recommended): https://openrouter.ai/keys. Without it (or when the free quota is used up) the app still works: the **ML answer selector** serves the best documented fix, with citations.
-- **Docker Desktop**: optional, only for the Docker route (section 9).
 
 ---
 
@@ -293,64 +292,7 @@ Results are written to `reports/eval_report.md` and shown on the admin **Evaluat
 
 ---
 
-## 9. Docker (alternative)
-**What it is for.** Docker packages the application with everything it needs (Python 3.11, CPU-only PyTorch, the models, the built index) into *images*, so it runs the same on any machine or server with one command. It is **optional**: day-to-day you run the app directly (section 10). Docker is the deployment/demo route and shows the Linux/DevOps part of the syllabus.
-
-| File | Purpose |
-|---|---|
-| `Dockerfile` | Backend image: Debian-slim + Python 3.11, CPU PyTorch, requirements; runs the ETL, builds the index and trains the models **at build time**; runs as the non-root user `appuser`; `HEALTHCHECK` on `/health` |
-| `web/Dockerfile` | Frontend image, two stages: `npm ci` + `next build` (standalone output), then a small Node 22 Alpine runtime as the non-root `node` user, with a health check |
-| `docker-compose.yml` | Starts **kafka** (KRaft broker, 9092), **api** (8000, `EVENT_BUS=kafka`), **stream-consumer** (Kafka consumer group) and **web** (Next.js, 3100). The `streaming` profile adds **kafka-ui** (8080) |
-| `.dockerignore`, `web/.dockerignore` | Keep secrets (`.env`), local databases, `node_modules`, `.next` and caches out of the images |
-
-Volumes: `kb-storage` (databases, index, models, event log), `kb-data` (admin-approved articles, analytics) and `kafka-data` (topics) survive `docker compose down` and rebuilds. The `.env` file is passed at runtime (`env_file`), never copied into an image.
-
-**Step 1 - is Docker installed?**
-```bash
-docker --version
-```
-```bash
-docker compose version
-```
-**Step 2 - is the Docker engine running?** Start **Docker Desktop** from the Start menu and wait for "Engine running", then:
-```bash
-docker info
-```
-(An error mentioning `dockerDesktopLinuxEngine` means Docker Desktop is not started.)
-
-**Step 3 - check the compose file** (works even without the engine):
-```bash
-docker compose config --services
-```
-Expect `kafka`, `api`, `stream-consumer`, `web` (add `--profile streaming` to also list `kafka-ui`).
-
-**Step 4 - build and start** (stop your local uvicorn/npm first - they use the same ports 8000/3100). The first build takes ~10-15 min and downloads a few GB:
-```bash
-docker compose up --build -d
-```
-**Step 5 - verify**
-```bash
-docker compose ps
-```
-Expect kafka, api, stream-consumer and web running, with kafka, api and web **(healthy)**.
-Kafka UI: `docker compose --profile streaming up -d kafka-ui`, then http://localhost:8080.
-```bash
-bash scripts/smoke_test.sh http://localhost:8000
-```
-Expect 10 passed. Then open http://localhost:3100 and sign in as usual (API docs: http://localhost:8000/docs).
-```bash
-docker compose logs -f api
-```
-```bash
-docker compose exec api whoami
-```
-Expect `appuser` (not root).
-
-**Stop:** `docker compose down` (keeps data) or `docker compose down -v` (also deletes the volumes = a clean reset).
-
----
-
-## 9a. Kafka and LangSmith
+## 9. Kafka and LangSmith
 Full explanation: `docs/streaming_and_analytics.md` and `docs/ai_components.md`. Everything works **without** a Kafka broker
 (`EVENT_BUS=file`, the default local event log with the same semantics).
 ```bash
@@ -370,19 +312,11 @@ python -m pipelines.analytics
 ```
 Adds the stream metrics to **Insights → Real-ticket analytics**.
 
-**With a real Kafka broker** (Docker Desktop running):
-```bash
-docker compose up -d kafka
-```
-Set `EVENT_BUS=kafka` in `.env`, restart the API (Admin → System shows *Kafka connected · localhost:9092*), then keep a consumer running:
+**With a real Kafka broker:** use any Kafka broker you have (a local install, a company cluster or a managed service): set `KAFKA_BOOTSTRAP_SERVERS` (default `localhost:9092`) and `EVENT_BUS=kafka`, restart the API (Admin → System shows *Kafka connected*), then keep a consumer running:
 ```bash
 python -m app.streaming.consumers --follow
 ```
-Create a ticket in the web app: the consumer processes it within seconds. Browser view of topics and consumer lag:
-```bash
-docker compose --profile streaming up -d kafka-ui
-```
-(http://localhost:8080).
+Create a ticket in the web app: the consumer processes it within seconds.
 
 **LangSmith:** create a free account at smith.langchain.com, set `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY=...` in `.env`, restart the
 API, ask a question and open the project `incident-kb-assistant` in LangSmith: the trace shows retrieval → triage → each LLM call (masked).

@@ -150,3 +150,11 @@ def test_api_a2a(client):
     r = client.post("/a2a/triage-agent", headers=H, json=rpc).json()
     assert r["result"]["status"]["state"] == "completed"
     assert r["result"]["artifacts"][0]["parts"][0]["data"]["category"] == "Application"
+
+
+def test_incident_record_with_empty_fields_is_valid_json(client, engine):
+    """Synthetic incidents have empty seed_* fields (NaN); the record endpoint must return them as null, not a 500."""
+    iid = engine.df[engine.df["seed_original_category"].isna()]["incident_id"].iloc[0]
+    r = client.get(f"/api/v1/incidents/{iid}", headers=H)
+    assert r.status_code == 200 and r.json()["incident_id"] == iid and r.json()["seed_original_category"] is None
+    assert client.get("/api/v1/incidents/INC-DOES-NOT-EXIST", headers=H).status_code == 404

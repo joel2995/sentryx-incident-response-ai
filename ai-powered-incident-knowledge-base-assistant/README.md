@@ -5,7 +5,7 @@
 ResolveX is an enterprise incident-resolution platform for IT-support teams. An engineer describes an incident in plain English. ResolveX finds the most similar past incidents, gives a **step-by-step fix in which every step cites the incident it came from**, triages and routes the ticket, and escalates it **L1 → L2 → L3** with complete handoffs. Its chatbot, **Rex**, troubleshoots interactively: it asks the one or two questions that narrow down the cause and guides the fix one step at a time, and the same conversation follows the ticket from tier to tier. Every solved incident can become new, admin-approved knowledge.
 
 > Prodapt capstone, Project 1: *AI-Powered Incident Knowledge Base Assistant*.
-> **Set it up:** [SETUP.md](SETUP.md) · **Test every feature:** [TESTING_GUIDE.md](TESTING_GUIDE.md) · **Complete documentation (PDF):** [docs/ResolveX_Documentation.pdf](docs/ResolveX_Documentation.pdf)
+> **Set it up:** [SETUP.md](SETUP.md) · **Test every feature:** [TESTING_GUIDE.md](TESTING_GUIDE.md) ([PDF](docs/ResolveX_Testing_Guide.pdf)) · **Complete documentation (PDF):** [docs/ResolveX_Documentation.pdf](docs/ResolveX_Documentation.pdf)
 
 ![ResolveX architecture](docs/architecture.png)
 
@@ -112,7 +112,7 @@ Measured by `python -m app.evaluation.run_eval --gate` (64 hand-written queries:
 | **4. Evaluation + UI + feedback** | Evaluation harness with 11 gates, Next.js front end, ratings, fix outcomes, knowledge gaps |
 | **5. Architecture + design** | Architecture diagram (PDF/JPEG), design decisions and trade-offs, runnable code, documentation |
 
-**Beyond the brief:** Rex troubleshooting chatbot · ML answer selector (fallback level 3) · role-based access with tiers, audit log and login throttling · knowledge governance with a curator agent · layered guardrails · LangGraph + LangChain + LangSmith · MCP server (6 tools for AI assistants) · Kafka event streaming with alerting consumers · SQL warehouse analytics · SQLAlchemy ORM + Alembic · Docker, CI, Linux/PowerShell scripts.
+**Beyond the brief:** Rex troubleshooting chatbot · ML answer selector (fallback level 3) · role-based access with tiers, audit log and login throttling · knowledge governance with a curator agent · layered guardrails · LangGraph + LangChain + LangSmith · MCP server (6 tools for AI assistants) · Kafka event streaming with alerting consumers · SQL warehouse analytics · SQLAlchemy ORM + Alembic · CI, Linux/PowerShell scripts.
 
 ## 7. Technology
 | Layer | Technology |
@@ -123,10 +123,10 @@ Measured by `python -m app.evaluation.run_eval --gate` (64 hand-written queries:
 | Generation | OpenAI gateway (gpt-4o-mini, httpx) → OpenRouter free models via the OpenAI SDK (nemotron → qwen → gemma → router), JSON repair, LLM judge |
 | Machine learning | scikit-learn: TF-IDF + logistic regression, kNN, gradient boosting (quantile, classifier, answer selector), joblib |
 | Agents | LangGraph `StateGraph`, A2A (Agent Cards, JSON-RPC `tasks/send`), LangChain retriever + tools, MCP server |
-| Streaming | Apache Kafka (KRaft) via kafka-python; local event-log fallback |
+| Streaming | Apache Kafka via kafka-python (any broker via `KAFKA_BOOTSTRAP_SERVERS`); local event-log fallback, the default |
 | Observability | LangSmith, JSON logs with request ids, Prometheus `/metrics`, audit log |
 | Frontend | Next.js 16, React 19, TypeScript, Tailwind v4, lucide icons |
-| Operations | Docker Compose (non-root, health checks), GitHub Actions, pytest, ruff, PowerShell/Bash scripts, Makefile |
+| Operations | GitHub Actions CI, pytest, ruff, PowerShell/Bash setup-start-stop scripts, Makefile |
 
 ## 8. Quick start
 Full, beginner-friendly instructions: **[SETUP.md](SETUP.md)**. Needs Python 3.10-3.12, Node.js 20+ and Git.
@@ -160,9 +160,9 @@ The response contains ranked `results` (with score breakdowns), a `resolution` (
 ## 9. Documentation
 | Document | For | Contents |
 |---|---|---|
-| [SETUP.md](SETUP.md) | New users | Prerequisites, clone, automatic/manual setup, start, verify, API keys, Docker, troubleshooting |
-| [RUN_GUIDE.md](RUN_GUIDE.md) | Operators | Roles and escalation, configuration, MCP, evaluation, Docker, Kafka, LangSmith |
-| [TESTING_GUIDE.md](TESTING_GUIDE.md) | Testers | Every feature with exact input and expected result, incl. Rex for L1/L2/L3/admin |
+| [SETUP.md](SETUP.md) | New users | Prerequisites, clone, automatic/manual setup, start, verify, API keys, Kafka, troubleshooting |
+| [RUN_GUIDE.md](RUN_GUIDE.md) | Operators | Roles and escalation, configuration, MCP, evaluation, Kafka, LangSmith |
+| [TESTING_GUIDE.md](TESTING_GUIDE.md) · [PDF](docs/ResolveX_Testing_Guide.pdf) | Testers | Every feature with exact input and expected result, incl. Rex for L1/L2/L3/admin, the LLM chain, Kafka, LangSmith and LangGraph |
 | [docs/ResolveX_Documentation.pdf](docs/ResolveX_Documentation.pdf) | Everyone | **Complete documentation** in one PDF |
 | [Architecture_and_Design.pdf](Architecture_and_Design.pdf) | Reviewers | Architecture diagram, data flow, design decisions and trade-offs |
 | [docs/Tester_Walkthrough.pdf](docs/Tester_Walkthrough.pdf) | Non-technical testers | Plain-language click-by-click walkthrough |
@@ -194,7 +194,7 @@ migrations/       Alembic migrations for the operational database
 pipelines/        itsm_etl (ServiceNow ETL -> warehouse), analytics (optimised SQL + scikit-learn)
 mcp_server/       MCP server (6 tools over JSON-RPC stdio)
 scripts/          setup/start/stop, dataset, index, training, LLM check, smoke test, diagram and PDF generators
-tests/            103 unit, integration and system tests (temporary DB, fake LLM transport)
+tests/            109 unit, integration and system tests (temporary DB, fake LLM transport)
 data/             raw (seed file, ServiceNow export) and processed (KB, eval queries, calibration)
 docs/             documentation, architecture diagram, PDFs
 reports/          evaluation, analytics and data-quality reports
@@ -236,7 +236,7 @@ Details: [docs/data_preparation.md](docs/data_preparation.md) and [notebooks/01_
 | Check | Command | Result |
 |---|---|---|
 | Lint | `ruff check app tests scripts pipelines mcp_server` | clean |
-| Tests | `pytest` | 103 passed (never calls the real LLM) |
+| Tests | `pytest` | 109 passed (never calls the real LLM) |
 | Evaluation gate | `LLM_MODE=offline python -m app.evaluation.run_eval --gate` | 11/11 gates |
 | Smoke test (running API) | `bash scripts/smoke_test.sh` | 11 passed |
 | LLM live check | `python scripts/check_llm.py` | per-model status + fallback level |

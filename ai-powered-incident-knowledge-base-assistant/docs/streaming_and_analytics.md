@@ -24,7 +24,7 @@ The API publishes an immutable event for everything important. Publishing never 
 - **Producer settings:** `acks=1`, batching, retries. A failed delivery goes to the local log (dead letter).
 
 **Backends (`EVENT_BUS`):**
-- `kafka`: a real broker (`docker compose up -d kafka`).
+- `kafka`: a real broker - any Kafka broker (a local install, a company cluster or a managed service): set `KAFKA_BOOTSTRAP_SERVERS` (default `localhost:9092`) and `EVENT_BUS=kafka`.
 - `file` (default): an append-only JSONL log per topic in `storage/events/` with consumer-group offsets. It has the same semantics, so everything runs without a broker.
 - `off`: no events.
 
@@ -69,7 +69,5 @@ python -m app.streaming.consumers --clock event     # consumers: sink + alerts
 python -m pipelines.analytics                       # optimised SQL + ML -> Insights
 ```
 With a real broker:
-- start it with `docker compose up -d kafka`;
-- set `EVENT_BUS=kafka` in `.env` and restart the API;
-- run `python -m app.streaming.consumers --follow`;
-- optionally, `docker compose --profile streaming up -d kafka-ui` gives a web view of topics at http://localhost:8080.
+- point `KAFKA_BOOTSTRAP_SERVERS` at the broker and set `EVENT_BUS=kafka` in `.env`, then restart the API;
+- run `python -m app.streaming.consumers --follow`.

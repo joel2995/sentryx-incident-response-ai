@@ -104,7 +104,7 @@ table([["Headline", "Value"],
        ["Rex chatbot", "Incident troubleshooter: Bayesian causes, information-gain questions, cited step-by-step fixes; the conversation travels with the ticket L1 → L2 → L3 → admin (100% of simulated conversations resolved)"],
        ["Streaming &amp; analytics", "Kafka event backbone (producers + consumer groups raising SLA / major-incident alerts); optimised SQL warehouse "
         "analytics over 46,606 real tickets (×13 faster with covering indexes); LangSmith tracing"],
-       ["Engineering", "FastAPI + Next.js 16 · LangGraph + A2A agents · MCP server · SQLAlchemy ORM + Alembic · 11/11 evaluation gates in CI · 103 tests · Docker"]],
+       ["Engineering", "FastAPI + Next.js 16 · LangGraph + A2A agents · MCP server · SQLAlchemy ORM + Alembic · 11/11 evaluation gates in CI · 109 tests · CI"]],
       [55 * mm, 115 * mm])
 story += [NextPageTemplate("landscape"), PageBreak()]
 
@@ -221,10 +221,10 @@ table([["Layer", "Technology"],
        ["Service", "FastAPI, Pydantic v2, JWT (HS256) + PBKDF2, Prometheus metrics, JSON logs"],
        ["Frontend", "Next.js 16, React 19, TypeScript, Tailwind v4; ResolveX theme; Rex chat panel"],
        ["Database", "SQLAlchemy 2.0 ORM (typed models, relationships), Alembic migrations, SQLite WAL (Postgres-ready)"],
-       ["Streaming", "Apache Kafka (KRaft) via kafka-python: keyed producer, consumer groups, replay producer; Kafka UI"],
+       ["Streaming", "Apache Kafka via kafka-python: keyed producer, consumer groups, replay producer; local event-log fallback"],
        ["Analytics", "SQLite warehouse: fact table, covering indexes, ANALYZE, CTEs and window functions, EXPLAIN QUERY PLAN; scikit-learn"],
        ["Observability", "LangSmith (traces, feedback, experiments), Prometheus metrics, JSON logs with request ids, audit log"],
-       ["Operations", "Linux/PowerShell scripts, Docker + docker-compose (non-root, health checks, profiles), GitHub Actions CI, pytest, ruff"]],
+       ["Operations", "Linux/PowerShell setup, start and stop scripts, Makefile, GitHub Actions CI, pytest, ruff"]],
       [38 * mm, 132 * mm])
 story.append(PageBreak())
 
@@ -300,8 +300,8 @@ decisions("2.8 Data stores and operations", [
     ["SQLAlchemy 2.0 ORM + Alembic over SQLite (WAL, indexed) for operational data + ChromaDB for vectors", "Raw sqlite3 SQL; Postgres + Redis now",
      "Typed models and relationships instead of SQL strings; versioned migrations; zero operations for a single instance, and one DATABASE_URL moves "
      "the same code to Postgres for multi-instance production."],
-    ["Build index and models at first start / image build", "Commit binary artefacts", "Reproducible from source; incremental re-embedding by content hash keeps rebuilds fast."],
-    ["Docker images run as non-root with health checks; secrets only via .env", "Root containers; baked secrets", "Least privilege; the OpenRouter key never enters code, git, logs or images."],
+    ["Build index and models during setup / first start", "Commit binary artefacts", "Reproducible from source; incremental re-embedding by content hash keeps rebuilds fast."],
+    ["Secrets only via .env (git-ignored); keys never logged or shown", "Keys in config files or code", "The gateway, OpenRouter and LangSmith keys never enter code, git, logs or API responses; the admin System page shows only whether a key is configured."],
     ["Evaluation harness with an 11-gate scorecard enforced in CI; tests never call the real LLM", "Manual testing", "Regressions are caught automatically without spending quota or depending on the network."],
 ])
 
@@ -340,7 +340,7 @@ table([["Metric", "Result", "How measured"],
        ["Warehouse analytics", "46,606 rows in ~4 s; ×13 with covering indexes", "SQL medians = pandas (≤ 0.1 h); model ROC-AUC 0.663"],
        ["Stream processing", "5,835 events → 117 major-incident + 1,642 SLA alerts", "3,000 real tickets replayed through the event bus"],
        ["Quality gates", "11 / 11 passing", "python -m app.evaluation.run_eval --gate (CI)"],
-       ["Automated tests", "103 passing", "Unit, system, workspace (ORM), graph, guardrail, streaming, analytics, Rex and fallback tests"]],
+       ["Automated tests", "109 passing", "Unit, system, workspace (ORM), graph, guardrail, streaming, analytics, Rex and fallback tests"]],
       [48 * mm, 36 * mm, 86 * mm])
 
 P("2.11 Limitations and production path", "h2")

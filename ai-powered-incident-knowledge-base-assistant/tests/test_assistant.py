@@ -189,3 +189,18 @@ def test_llm_chain_check_reports_each_model(fake_llm_factory):
     llm2._transport = lambda *a, **k: (_ for _ in ()).throw(quota)
     res2 = llm2.check_chain()
     assert res2["working"] == 0 and "quota" in res2["hint"]
+
+
+def test_simulated_conversations_publish_no_events(rex, _isolated_event_bus):
+    """Evaluation runs Rex with record_feedback=False: it must not add query.rex events to the event log."""
+    from app.assistant.rex import Rex
+
+    def rex_events():
+        return _isolated_event_bus.status()["topic_sizes"].get("incident-kb.queries", 0)
+
+    before = rex_events()
+    sim = Rex(engine=rex.engine, workspace=rex.ws, store=rex.store, record_feedback=False)
+    sim.start(L1, FREEZE)
+    assert rex_events() == before
+    rex.start(L1, FREEZE)                      # the live assistant still publishes
+    assert rex_events() == before + 1

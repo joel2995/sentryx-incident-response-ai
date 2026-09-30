@@ -10,7 +10,7 @@ This guide takes a **new user** from nothing to a running **ResolveX** (the AI-P
 
 **Time needed:** about 20-30 minutes on first setup (mostly downloads and model training), then ~30 s to start each day.
 
-Other guides: [README.md](README.md) (what the project is) · [RUN_GUIDE.md](RUN_GUIDE.md) (roles, configuration, operations) · [TESTING_GUIDE.md](TESTING_GUIDE.md) (check every feature) · [docs/ResolveX_Documentation.pdf](docs/ResolveX_Documentation.pdf) (complete documentation).
+Other guides: [README.md](README.md) (what the project is) · [RUN_GUIDE.md](RUN_GUIDE.md) (roles, configuration, operations) · [TESTING_GUIDE.md](TESTING_GUIDE.md) (check every feature; also as [PDF](docs/ResolveX_Testing_Guide.pdf)) · [docs/ResolveX_Documentation.pdf](docs/ResolveX_Documentation.pdf) (complete documentation).
 
 ---
 
@@ -21,7 +21,6 @@ Other guides: [README.md](README.md) (what the project is) · [RUN_GUIDE.md](RUN
 | **Python** | 3.10, 3.11 or 3.12 (3.13 not yet tested) | `python --version` | https://www.python.org/downloads/ - on Windows tick **"Add python.exe to PATH"** |
 | **Node.js** (includes npm) | 20 or newer | `node -v` and `npm -v` | https://nodejs.org (LTS) |
 | **Git** | any recent | `git --version` | https://git-scm.com (on Windows it also gives you **Git Bash**) |
-| Docker Desktop | optional | `docker --version` | Only for the Docker route (§9) or a real Kafka broker |
 
 **Machine:** 8 GB RAM recommended, ~5 GB free disk (Python packages incl. PyTorch CPU, two small AI models, Node packages). No GPU needed.
 **Internet:** needed on the first run (Python/npm packages, ~200 MB of models from Hugging Face). After that the app runs offline, except for the optional LLM.
@@ -202,7 +201,7 @@ The full feature-by-feature checklist is [TESTING_GUIDE.md](TESTING_GUIDE.md).
 | 3 | End-to-end smoke test | Git Bash: `bash scripts/smoke_test.sh` | **11 passed, 0 failed** (creates one test ticket) |
 | 4 | LLM status | `python scripts/check_llm.py` | Per-model OK/FAIL table; `fallback_level=1` = gateway answered, `2` = OpenRouter, `3` = ML fallback (no key reachable) |
 | 5 | Database | `alembic current` | `0001 (head)` |
-| 6 | Automated tests (optional, 6-8 min) | `pytest` | **103 passed** (uses a temporary database and a fake LLM) |
+| 6 | Automated tests (optional, 6-8 min) | `pytest` | **109 passed** (uses a temporary database and a fake LLM) |
 | 7 | Evaluation (optional, ~5 min) | `$env:LLM_MODE="offline"; python -m app.evaluation.run_eval --gate; Remove-Item Env:LLM_MODE` | `Scorecard: 11/11 quality gates passed` |
 
 Linux/macOS for #7: `LLM_MODE=offline python -m app.evaluation.run_eval --gate`.
@@ -232,15 +231,14 @@ Free account at https://smith.langchain.com → *Settings → API keys*. In `.en
 
 ---
 
-## 9. Optional: Docker and Kafka
+## 9. Optional: a real Kafka broker
+Not needed: by default (`EVENT_BUS=file`) ResolveX writes its events to a local event log in `storage/events/` with the same behaviour as Kafka (topics, consumer groups, committed offsets), and all streaming features work.
 
-**Everything in Docker** (Docker Desktop running; stop the local servers first - same ports):
+To use a real broker instead, use any Kafka broker you have (a local install, a company cluster or a managed service): set `KAFKA_BOOTSTRAP_SERVERS` (default `localhost:9092`) and `EVENT_BUS=kafka` in `.env`, restart the API, and run a consumer in a second terminal:
 ```bash
-docker compose up --build -d
+python -m app.streaming.consumers --follow
 ```
-The first build takes ~10-15 min (it runs the ETL, builds the index and trains the models inside the image). `docker compose ps` should show `kafka`, `api`, `stream-consumer`, `web` (healthy). Open http://localhost:3100. Stop with `docker compose down` (`-v` also deletes the data volumes).
-
-**Only a Kafka broker, app running locally:** `docker compose up -d kafka`, set `EVENT_BUS=kafka` in `.env`, restart the API, and run a consumer: `python -m app.streaming.consumers --follow`. Kafka UI: `docker compose --profile streaming up -d kafka-ui` → http://localhost:8080.
+Admin → System → *Event streaming* then shows **Kafka connected**. If the broker goes down, the app keeps working and falls back to the local event log automatically.
 
 ---
 

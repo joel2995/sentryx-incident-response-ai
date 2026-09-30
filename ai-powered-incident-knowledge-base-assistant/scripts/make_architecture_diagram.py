@@ -132,7 +132,7 @@ arrow((48, R2), (62, 31), "create ticket · escalate", ls="--", color=ACCENT["ag
 OFF["y"] = 0
 lane(1, 2, 198, 33, "D.  KAFKA · ANALYTICS · REX CHATBOT · LANGSMITH")
 box(3, 5, 40, 26, "Kafka event backbone", ["API produces domain events (keyed by ticket)", "topics: tickets · knowledge · queries ·",
-                                           "feedback · guardrails · audit · alerts · logs", "KRaft broker (Docker) or local event log",
+                                           "feedback · guardrails · audit · alerts · logs", "Kafka broker or local event log (default)",
                                            "replay producer: real ServiceNow history"], "store", n="25")
 box(47, 5, 36, 26, "Consumer groups", ["warehouse sink (idempotent)", "major-incident detector (event time)", "SLA monitor: at-risk 80% · breached",
                                        "at-least-once · committed offsets", "alerts → alerts topic → admin"], "online", n="26")

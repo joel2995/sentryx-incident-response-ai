@@ -59,7 +59,8 @@ def _live(state: dict) -> list[dict]:
 
 class Rex:
     def __init__(self, engine=None, workspace=None, store: RexStore | None = None, record_feedback: bool = True):
-        """record_feedback=False for simulations (evaluation must never change what the live system learns)."""
+        """record_feedback=False for simulations: evaluation must never change what the live system learns,
+        and never publishes events (the event log / Kafka stays a record of real traffic)."""
         s = get_settings()
         self.record_feedback = record_feedback
         self._engine, self._ws = engine, workspace
@@ -290,6 +291,10 @@ class Rex:
         return text
 
     # ================================================================ actions
+    def _publish(self, kind: str, data: dict, key: str) -> None:
+        if self.record_feedback:  # simulations stay out of the event log
+            publish(kind, data, key=key)
+
     def _record_fix(self, state: dict, cand: dict, worked: str) -> None:
         if not self.record_feedback:
             return
@@ -467,8 +472,8 @@ class Rex:
         if result == "worked":
             st["status"], st["current"] = "resolved", None
             self._record_fix(st, cand, "yes")
-            publish("ticket.rex_resolved" if st.get("ticket_id") else "query.rex_resolved",
-                    {"conversation": st.get("id"), "rc": cand["rc"], "tier": user.get("tier")}, key=str(st.get("ticket_id") or st.get("id")))
+            self._publish("ticket.rex_resolved" if st.get("ticket_id") else "query.rex_resolved",
+                          {"conversation": st.get("id"), "rc": cand["rc"], "tier": user.get("tier")}, key=str(st.get("ticket_id") or st.get("id")))
             return {"reply": f"Great - resolved by: *{cand['steps'][cur['step']]}* (cause: **{cand['cause']}**). "
                              "I've recorded that this fix worked, so it ranks higher next time.", "quick": [], "actions": self._actions(st)}
         tried_here = {x["step"] for x in st["tried"] if x["rc"] == cand["rc"]}
@@ -590,8 +595,8 @@ class Rex:
         self.store.add_message(cid, "rex", out["reply"], meta={"quick": out.get("quick", []), "actions": out.get("actions", [])})
         self.store.save(cid, st, status=st.get("status"), ticket_id=st.get("ticket_id"),
                         title=st.get("problem")[:200] if st.get("problem") else None)
-        publish("query.rex", {"conversation": cid, "intent": out.get("intent"), "status": st.get("status"), "role": user["role"],
-                              "tier": user.get("tier")}, key=str(cid))
+        self._publish("query.rex", {"conversation": cid, "intent": out.get("intent"), "status": st.get("status"), "role": user["role"],
+                                    "tier": user.get("tier")}, key=str(cid))
         return self.view(self.store.get(cid))
 
 

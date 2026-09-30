@@ -78,7 +78,8 @@ def main() -> int:
     llm = next((x for x in runs if x.name == "openrouter_completion"), None)
     if llm:
         o = llm.outputs or {}
-        print(f"6. LLM span : model={o.get('model')} fallback_level={o.get('fallback_level')} tokens={(o.get('usage_metadata') or {}).get('total_tokens')}")
+        tokens = (o.get("usage_metadata") or {}).get("total_tokens")
+        print(f"6. LLM span : model={o.get('model')} fallback_level={o.get('fallback_level')} tokens={tokens}")
     print(f"\nLangSmith is working. Open https://smith.langchain.com -> project '{s.langsmith_project}' -> trace 'resolve'.")
     return 0
 
