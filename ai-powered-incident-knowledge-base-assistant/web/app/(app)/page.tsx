@@ -86,8 +86,8 @@ export default function Home() {
 
       {err && <Alert kind="error">{err}</Alert>}
       {ready && !ready.llm.enabled && (
-        <Alert>Running without an OpenRouter key: the <b>ML answer selector</b> serves the best documented historical fix, with citations.
-          Add <code className="font-mono">OPENROUTER_API_KEY</code> to <code className="font-mono">.env</code> and restart the API for LLM answers.</Alert>
+        <Alert>Running without an LLM key: the <b>ML answer selector</b> serves the best documented historical fix, with citations.
+          Add <code className="font-mono">LLM_GATEWAY_API_KEY</code> (or <code className="font-mono">OPENROUTER_API_KEY</code>) to <code className="font-mono">.env</code> and restart the API for LLM answers.</Alert>
       )}
       {ready?.llm.circuit_open && <Alert kind="warning">The LLM provider failed repeatedly; answers use the ML fallback for a minute.</Alert>}
 

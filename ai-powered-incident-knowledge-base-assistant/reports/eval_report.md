@@ -1,6 +1,6 @@
 # Evaluation Report
 
-Generated 2026-09-30T03:23:47 · embeddings `BAAI/bge-small-en-v1.5` · reranker `cross-encoder/ms-marco-MiniLM-L-6-v2` · LLM mode `offline`
+Generated 2026-09-30T12:19:38 · embeddings `BAAI/bge-small-en-v1.5` · reranker `cross-encoder/ms-marco-MiniLM-L-6-v2` · LLM mode `offline`
 
 Queries: 58 in-scope (hand-written paraphrases + keyword queries, **not** generated from KB templates) and 6 out-of-scope / prompt-injection queries.
 
@@ -8,11 +8,11 @@ Queries: 58 in-scope (hand-written paraphrases + keyword queries, **not** genera
 
 | Config | Hit@1 | Hit@3 | Hit@5 | MRR@10 | nDCG@10 | P@5 | Category@1 | p50 ms | p95 ms |
 |---|---|---|---|---|---|---|---|---|---|
-| BM25 only | 0.897 | 0.931 | 0.948 | 0.914 | 0.862 | 0.886 | 0.897 | 2.4 | 3.9 |
-| Dense only | 0.845 | 0.914 | 0.931 | 0.880 | 0.814 | 0.821 | 0.879 | 21.5 | 26.0 |
-| Hybrid (RRF) | 0.897 | 0.914 | 0.931 | 0.914 | 0.869 | 0.886 | 0.914 | 24.3 | 28.8 |
-| Hybrid + rerank | 0.948 | 0.966 | 0.983 | 0.960 | 0.920 | 0.941 | 0.966 | 360.3 | 2660.7 |
-| Hybrid + rerank + expansion | 0.966 | 1.000 | 1.000 | 0.980 | 0.944 | 0.972 | 0.983 | 350.8 | 410.3 |
+| BM25 only | 0.897 | 0.931 | 0.948 | 0.914 | 0.862 | 0.886 | 0.897 | 5.5 | 12.6 |
+| Dense only | 0.845 | 0.914 | 0.931 | 0.880 | 0.814 | 0.821 | 0.879 | 36.7 | 216.1 |
+| Hybrid (RRF) | 0.897 | 0.914 | 0.931 | 0.914 | 0.869 | 0.886 | 0.914 | 31.9 | 36.7 |
+| Hybrid + rerank | 0.948 | 0.966 | 0.983 | 0.960 | 0.920 | 0.941 | 0.966 | 423.2 | 497.6 |
+| Hybrid + rerank + expansion | 0.966 | 1.000 | 1.000 | 0.980 | 0.944 | 0.972 | 0.983 | 441.3 | 521.6 |
 
 **By query type (Hybrid + rerank + expansion):** brief_sample: Hit@1 1.0, MRR 1.0, keyword: Hit@1 1.0, MRR 1.0, paraphrase: Hit@1 0.957, MRR 0.975
 
@@ -104,8 +104,8 @@ Answer mode: {'extractive': 58}
 | root cause top1 accuracy | 0.966 |
 | mean fix accuracy | 0.761 |
 | llm judge pass rate | None |
-| latency p50 ms | 378.6 |
-| latency p95 ms | 443.5 |
+| latency p50 ms | 457.6 |
+| latency p95 ms | 532.2 |
 
 *grounded* = every step cites a retrieved incident (rules) and, with `--judge`, the LLM validator passes it.
 
@@ -131,7 +131,7 @@ Training (exact root cause, grouped 5-fold CV): {'logistic_regression': 0.6758, 
 |---|---|---|---|
 | Retrieval Hit@1 | 0.966 | >= 0.9 | PASS |
 | Retrieval Hit@5 | 1.0 | >= 0.95 | PASS |
-| Retrieval p95 latency (ms) | 410.3 | <= 1500 | PASS |
+| Retrieval p95 latency (ms) | 521.6 | <= 1500 | PASS |
 | Out-of-scope refusal rate | 1.0 | >= 0.95 | PASS |
 | False refusal rate | 0.0 | <= 0.05 | PASS |
 | Triage category accuracy (unseen) | 0.914 | >= 0.8 | PASS |

@@ -62,7 +62,8 @@ def validate_llm(report: ValidationReport, llm: OpenRouterClient, model: str, qu
             {"role": "user", "content": VALIDATE_USER.format(query=query, context=context,
                                                              resolution=json.dumps(sug.model_dump(), indent=1))}]
     try:
-        out = parse_json(llm.complete(msgs, models=[model, *llm.s.fallback_models], max_tokens=400).text)
+        chain = llm.s.validator_chain if model == llm.s.llm_validator_model else [model, *llm.s.fallback_models]
+        out = parse_json(llm.complete(msgs, models=chain, max_tokens=400).text)
     except (LLMUnavailable, ValueError):
         return report
     report.llm_verdict = str(out.get("verdict", "")).lower() or None

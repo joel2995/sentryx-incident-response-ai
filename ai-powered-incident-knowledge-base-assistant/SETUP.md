@@ -27,7 +27,7 @@ Other guides: [README.md](README.md) (what the project is) · [RUN_GUIDE.md](RUN
 **Internet:** needed on the first run (Python/npm packages, ~200 MB of models from Hugging Face). After that the app runs offline, except for the optional LLM.
 
 **Accounts / keys (optional, can be added later - §8):**
-- **OpenRouter API key** (free) for LLM-written answers. Without it ResolveX still answers every question with cited, documented fixes via its ML fallback, and **Rex does not need an LLM at all**.
+- **OpenAI gateway learner key** (from the course) for LLM-written answers with gpt-4o-mini, and optionally a free **OpenRouter** key as a second LLM. Without any key ResolveX still answers every question with cited, documented fixes via its ML fallback, and **Rex does not need an LLM at all**.
 - **LangSmith API key** (free) for tracing - purely optional.
 
 > **Windows users:** the commands below are for **PowerShell**. Linux/macOS equivalents are given after each block. If PowerShell refuses to run scripts ("running scripts is disabled on this system"), use the `powershell -ExecutionPolicy Bypass -File …` form shown, or allow scripts for your user once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
@@ -103,7 +103,8 @@ The defaults work as they are. The important settings in `.env`:
 
 | Variable | Default | Change it? |
 |---|---|---|
-| `OPENROUTER_API_KEY` | empty | Paste your key to enable LLM answers (§8). **Never commit `.env`** - it is git-ignored |
+| `LLM_GATEWAY_API_KEY` | empty | Your learner key for the course OpenAI gateway (gpt-4o-mini) - the first LLM tried (§8.1). **Never commit `.env`** - it is git-ignored |
+| `OPENROUTER_API_KEY` | empty | Optional second LLM (free OpenRouter models), used only if the gateway fails (§8.2) |
 | `DEMO_ADMIN_PASSWORD` / `DEMO_ENGINEER_PASSWORD` | see `.env.example` | Choose your own before the first start; they are used only when the demo accounts are first created |
 | `SERVICE_API_KEY` | `dev-key` | Change outside local development (used by scripts, MCP server, CI) |
 | `DATABASE_URL` | empty = `sqlite:///storage/workspace.db` | Leave empty. Any SQLAlchemy URL works (e.g. Postgres) |
@@ -199,7 +200,7 @@ The full feature-by-feature checklist is [TESTING_GUIDE.md](TESTING_GUIDE.md).
 | 1 | API alive | Open http://localhost:8000/health | `{"status":"ok"}` |
 | 2 | Engine ready | Open http://localhost:8000/ready | `"incidents": 1000`, `"reranker": true`, `"models_loaded": true` |
 | 3 | End-to-end smoke test | Git Bash: `bash scripts/smoke_test.sh` | **11 passed, 0 failed** (creates one test ticket) |
-| 4 | LLM status | `python scripts/check_llm.py` | Per-model OK/FAIL table; `fallback_level=1` or `2` = LLM works; `3` = ML fallback (no key or quota used up) |
+| 4 | LLM status | `python scripts/check_llm.py` | Per-model OK/FAIL table; `fallback_level=1` = gateway answered, `2` = OpenRouter, `3` = ML fallback (no key reachable) |
 | 5 | Database | `alembic current` | `0001 (head)` |
 | 6 | Automated tests (optional, 6-8 min) | `pytest` | **103 passed** (uses a temporary database and a fake LLM) |
 | 7 | Evaluation (optional, ~5 min) | `$env:LLM_MODE="offline"; python -m app.evaluation.run_eval --gate; Remove-Item Env:LLM_MODE` | `Scorecard: 11/11 quality gates passed` |
@@ -210,15 +211,23 @@ Linux/macOS for #7: `LLM_MODE=offline python -m app.evaluation.run_eval --gate`.
 
 ## 8. Add API keys (any time)
 
-### 8.1 OpenRouter (LLM answers)
-1. Create a free account at https://openrouter.ai and open https://openrouter.ai/keys → **Create key**.
-2. In `.env`: `OPENROUTER_API_KEY=sk-or-v1-…` (paste the full key, no quotes, no spaces).
+The LLM chain is: **OpenAI gateway (gpt-4o-mini) → OpenRouter free models → ML answer selector**. Each part is optional; missing parts are skipped.
+
+### 8.1 OpenAI gateway (level 1, recommended)
+1. Validate your learner key on https://keygateway1.arshnivlabs.com (*Learner Access → Validate Key*).
+2. In `.env`: `LLM_GATEWAY_API_KEY=…` (paste the key, no quotes, no spaces). `LLM_GATEWAY_URL` is already set.
 3. **Restart the API** (Ctrl + C in Terminal 1, then start it again).
-4. Check: `python scripts/check_llm.py` → at least one model **OK** and `fallback_level=1` (or 2). In the app: *Admin → System → Test LLM chain*.
+4. Check: `python scripts/check_llm.py` → `primary gateway:gpt-4o-mini OK` and `fallback_level=1`. In the app: *Admin → System → Test LLM chain*.
 
-Free models allow about 50 requests/day without credits (1,000/day after a one-time $10 top-up) and take 10-40 s per answer. When the quota is used up, answers automatically come from the ML fallback - nothing breaks.
+The gateway serves gpt-4o-mini, answers in a few seconds and allows up to 500 output tokens per call (ResolveX respects this automatically).
 
-### 8.2 LangSmith (optional tracing)
+### 8.2 OpenRouter (optional level 2)
+1. Create a free account at https://openrouter.ai and open https://openrouter.ai/keys → **Create key**.
+2. In `.env`: `OPENROUTER_API_KEY=sk-or-v1-…`, then restart the API.
+
+Used only when the gateway fails. Free models allow about 50 requests/day without credits and take 10-40 s per answer. When no LLM answers, the ML fallback answers - nothing breaks.
+
+### 8.3 LangSmith (optional tracing)
 Free account at https://smith.langchain.com → *Settings → API keys*. In `.env`: `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY=…`; restart the API. Traces appear in the project `incident-kb-assistant` (inputs are masked before upload).
 
 ---
@@ -279,7 +288,8 @@ The first build takes ~10-15 min (it runs the ETL, builds the index and trains t
 | `address already in use` (8000 / 3100) | Another program uses the port. API: `uvicorn app.main:app --port 8001` + `API_URL=http://localhost:8001` in `web/.env.local`. Web: `npx next dev -p 3200` |
 | Web shows "Cannot reach the API" | Start the API first (Terminal 1) and wait for `Application startup complete` |
 | Demo password rejected | Passwords apply only when accounts are first created. Reset as admin in *Users & roles*, or reset the database (§10) |
-| Answers say "LLM unavailable - ML answer selector" | No key, or the free quota is used up. `python scripts/check_llm.py` tells you which (§8.1). The answers are still correct and cited |
+| Answers say "LLM unavailable - ML answer selector" | No key reachable (gateway key wrong / rate-limited, OpenRouter quota used up). `python scripts/check_llm.py` tells you which (§8). The answers are still correct and cited |
+| Gateway row FAIL 401/403 | The learner key is wrong or inactive - validate it on the gateway page and fix `LLM_GATEWAY_API_KEY` |
 | Answers are slow (10-40 s) | Normal for free LLMs; repeated questions are cached. Rex and search are instant |
 | `alembic` reports the database is behind | `alembic upgrade head` |
 | Rex button not visible | It is the small round robot at the bottom-right (hidden while the panel is open); hard-refresh the browser |

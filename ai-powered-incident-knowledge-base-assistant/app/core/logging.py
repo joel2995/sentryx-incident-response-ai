@@ -2,6 +2,7 @@
 import json
 import logging
 import sys
+import warnings
 from contextvars import ContextVar
 from datetime import datetime, timezone
 
@@ -35,6 +36,9 @@ def setup_logging(level: str = "INFO") -> None:
     root.setLevel(level)
     for noisy in ("httpx", "chromadb", "sentence_transformers", "urllib3", "huggingface_hub", "openai"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
+    # models are cached after the first download; the "unauthenticated requests to the HF Hub" notice is noise
+    logging.getLogger("huggingface_hub.utils._http").setLevel(logging.ERROR)
+    warnings.filterwarnings("ignore", message=".*unauthenticated requests to the HF Hub.*")
 
 
 def get_logger(name: str) -> logging.Logger:

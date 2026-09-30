@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from app.core.config import get_settings
 from app.events.bus import FileBus, build_bus, topic_for
@@ -154,7 +155,7 @@ def test_admin_streaming_and_analytics_endpoints(client):
 def test_tracing_masks_and_is_off_without_key():
     from app.observability import tracing
 
-    st = tracing.configure(get_settings().model_copy(update={"langsmith_tracing": True}))
+    st = tracing.configure(get_settings().model_copy(update={"langsmith_tracing": True, "langsmith_api_key": SecretStr("")}))
     assert st["enabled"] is False and st["error"]
     scrubbed = tracing._inputs({"self": object(), "query": "vpn fails, password=Hunter2 for a@b.com", "top_k": 5})
     assert "self" not in scrubbed and "Hunter2" not in scrubbed["query"] and "a@b.com" not in scrubbed["query"]

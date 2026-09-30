@@ -5,10 +5,15 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from pydantic import SecretStr
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # Tests never touch the real operational database: point DATABASE_URL at a throwaway SQLite file before settings load.
 os.environ["DATABASE_URL"] = f"sqlite:///{Path(tempfile.mkdtemp(prefix='resolvex-tests-')).as_posix()}/ops.db"
+# ...and never real external services, whatever keys the developer's .env holds (environment variables override .env):
+# no traces uploaded to LangSmith, no calls to the OpenAI gateway (tests that need an LLM inject a fake transport)
+os.environ["LANGSMITH_TRACING"] = "false"
+os.environ["LLM_GATEWAY_API_KEY"] = ""
 
 from app.core.config import get_settings  # noqa: E402
 from app.feedback.store import FeedbackStore  # noqa: E402
@@ -70,7 +75,9 @@ def engine(tmp_path_factory):
 @pytest.fixture
 def fake_llm_factory():
     def make(**kw):
-        s = get_settings().model_copy(update={"llm_max_retries": 1, "llm_circuit_failures": 3})
+        # OpenRouter-only chain, independent of the developer's .env (the gateway has its own tests)
+        s = get_settings().model_copy(update={"llm_max_retries": 1, "llm_circuit_failures": 3,
+                                              "llm_gateway_api_key": SecretStr("")})
         t = FakeTransport(**kw)
         return OpenRouterClient(s, transport=t), t
     return make

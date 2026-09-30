@@ -148,7 +148,7 @@ export default function ResolvePage() {
               <Toggle checked={rerank} onChange={setRerank} label="Cross-encoder rerank" />
               <Toggle checked={autoFilters} onChange={setAutoFilters} label="Extract filters from query text" hint="e.g. 'P1 database issues in production last month'" />
               <Toggle checked={useFeedback} onChange={setUseFeedback} label="Feedback-boosted ranking" />
-              <Toggle checked={judge} onChange={setJudge} label="LLM validation (judge)" hint="Needs an OpenRouter key; adds one LLM call" />
+              <Toggle checked={judge} onChange={setJudge} label="LLM validation (judge)" hint="Needs an LLM key (gateway or OpenRouter); adds one LLM call" />
             </div>
           </div>
         )}

@@ -36,7 +36,7 @@ IT-support teams solve the same incidents again and again: database lock-ups, ex
 |---|---|
 | Engineers describe symptoms vaguely, or paste exact error codes | **Hybrid search**: keyword (BM25, keeps `ORA-00060`, `x509`, `502`) + meaning (embeddings), fused and re-ranked |
 | AI answers can be invented | **Grounded answers**: every step must cite a retrieved past incident; unknown problems are **refused**, not guessed |
-| The AI service can be down or out of quota | **4-level fallback**: cache → LLM routing → model chain → a **trained ML answer selector** that serves the documented fix |
+| The AI service can be down or out of quota | **4-level fallback**: cache → **OpenAI gateway (gpt-4o-mini)** → OpenRouter model chain → a **trained ML answer selector** that serves the documented fix |
 | Tickets land with the wrong team | **Triage**: category, ITIL priority, team, SLA target, breach risk and time-to-fix predicted on creation |
 | Escalations lose context | **Handoff packets**, root-cause analysis at L2, ITIL problem records at L3, and **Rex conversations that travel with the ticket** |
 | Knowledge goes stale | Solved tickets and Rex conversations become **proposals**, checked by a curator agent, **approved by an admin**, searchable in seconds |
@@ -76,7 +76,7 @@ Admin: "This incident was solved" → Propose KB article → approval queue
 1. **Data engineering (offline):** 46,606 real ServiceNow tickets are cleaned (8 data-quality gates) into a SQLite warehouse and used to calibrate a 1,000-incident knowledge base (the provided 150-row seed had only 7 unique incidents and 85 wrong labels).
 2. **Indexing:** each incident is validated, masked, embedded (`bge-small-en-v1.5`) into ChromaDB and indexed with BM25.
 3. **Query path:** guardrails (injection refusal, masking) → self-query filters ("P1 database issues in production") and query expansion → BM25 ∥ dense → Reciprocal Rank Fusion → cross-encoder rerank → calibrated confidence gate.
-4. **Answer:** a grounded prompt to a free **OpenRouter** model (fallback chain + circuit breaker); if no model answers, the **ML answer selector** picks the documented fix. Citations and risky actions are validated; a fix-accuracy score and triage are attached.
+4. **Answer:** a grounded prompt to **gpt-4o-mini via the course OpenAI gateway**, then free **OpenRouter** models (fallback chain + circuit breaker); if no model answers, the **ML answer selector** picks the documented fix. Citations and risky actions are validated; a fix-accuracy score and triage are attached.
 5. **Workflow:** 9 agents talk over **A2A** (JSON-RPC), orchestrated by a **LangGraph** state graph: triage → L1 → RCA → L2 → problem record → L3. Tickets, queues, SLA timers and audit live in a **SQLAlchemy ORM** database.
 6. **Learning:** ratings boost ranking, "did the fix work?" adjusts fix accuracy, knowledge gaps become AI-drafted articles, and approved articles are hot re-indexed.
 7. **Streaming and observability:** every domain event goes to **Kafka** (or an equivalent local log); consumers raise major-incident and SLA alerts; **LangSmith** traces each answer and Rex turn; Prometheus metrics and JSON logs.
@@ -120,7 +120,7 @@ Measured by `python -m app.evaluation.run_eval --gate` (64 hand-written queries:
 | Backend | Python 3.10+, FastAPI, Pydantic v2, JWT + PBKDF2, Prometheus |
 | Database | **SQLAlchemy 2.0 ORM** + **Alembic** over SQLite (WAL; Postgres via `DATABASE_URL`); SQLite warehouse |
 | Search | rank_bm25, sentence-transformers (`BAAI/bge-small-en-v1.5`, `cross-encoder/ms-marco-MiniLM-L-6-v2`), ChromaDB |
-| Generation | OpenRouter free models via the OpenAI SDK (nemotron → qwen → gemma → router), JSON repair, LLM judge |
+| Generation | OpenAI gateway (gpt-4o-mini, httpx) → OpenRouter free models via the OpenAI SDK (nemotron → qwen → gemma → router), JSON repair, LLM judge |
 | Machine learning | scikit-learn: TF-IDF + logistic regression, kNN, gradient boosting (quantile, classifier, answer selector), joblib |
 | Agents | LangGraph `StateGraph`, A2A (Agent Cards, JSON-RPC `tasks/send`), LangChain retriever + tools, MCP server |
 | Streaming | Apache Kafka (KRaft) via kafka-python; local event-log fallback |
@@ -149,7 +149,7 @@ Linux/macOS: `bash scripts/setup.sh` and `bash scripts/start.sh`. Then open **ht
 | `l1.engineer` / `l2.engineer` / `l3.engineer` | Engineer, tier L1 / L2 / L3 | `DEMO_ENGINEER_PASSWORD` |
 | `admin` | Knowledge-base admin | `DEMO_ADMIN_PASSWORD` |
 
-Optional: put your OpenRouter key in `.env` (`OPENROUTER_API_KEY=…`), restart the API and check with `python scripts/check_llm.py`. Without a key everything works; answers come from the ML fallback.
+Optional: put your OpenAI gateway learner key in `.env` (`LLM_GATEWAY_API_KEY=…`, and optionally `OPENROUTER_API_KEY=…`), restart the API and check with `python scripts/check_llm.py`. Without keys everything works; answers come from the ML fallback.
 
 **API example** (service key; interactive docs at http://localhost:8000/docs):
 ```bash
@@ -206,7 +206,8 @@ All settings are environment variables in `.env` (copy `.env.example`); restart 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OPENROUTER_API_KEY` | empty | Empty = no LLM; answers come from the ML fallback |
+| `LLM_GATEWAY_API_KEY` / `LLM_GATEWAY_URL` | empty / `https://keygateway1.arshnivlabs.com` | Course OpenAI gateway (gpt-4o-mini), fallback level 1 |
+| `OPENROUTER_API_KEY` | empty | OpenRouter free models, level 2 (level 1 when no gateway key). No key at all = ML fallback answers |
 | `LLM_PRIMARY_MODEL` / `LLM_FALLBACK_MODELS` | `nvidia/nemotron-3-super-120b-a12b:free` / qwen, gemma, dots, `openrouter/free` | Free models in fallback order |
 | `LLM_VALIDATOR_MODEL` | `google/gemma-4-26b-a4b-it:free` | Independent judge model |
 | `LLM_TIMEOUT_S` / `LLM_TOTAL_BUDGET_S` | `45` / `75` | Per call / whole chain; after the budget the ML fallback answers |
@@ -243,7 +244,7 @@ Details: [docs/data_preparation.md](docs/data_preparation.md) and [notebooks/01_
 
 ## 14. Limitations and roadmap
 - 850 of the 1,000 incidents are synthetic (calibrated on real data). A real ServiceNow export with resolution notes can replace them; rerun `build_index` and `train_models`.
-- Free OpenRouter models are rate-limited (about 50 requests/day, 1,000/day after a one-time $10 top-up) and take 10-40 s; the ML fallback covers outages and quota.
+- The gateway caps output at 500 tokens per call; free OpenRouter models are rate-limited (about 50 requests/day) and take 10-40 s. The ML fallback covers outages and quota.
 - Priority from free text reaches ~48% exact accuracy; it is tuned for P1/P2 recall and backed by explicit high-impact rules.
 - Single instance: the cache and rate limiter are in-process. For multiple replicas: Postgres via `DATABASE_URL`, Redis, a 3-broker Kafka cluster, and SSO (OIDC) with the same role model.
 

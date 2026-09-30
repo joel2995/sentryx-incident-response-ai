@@ -1,9 +1,10 @@
-"""OpenRouter LLM client with layered fallback.
+"""LLM client with layered fallback (course OpenAI gateway + OpenRouter).
 
 L0  response cache (prompt+model hash)                      -> fallback_level 0, mode "cache"
-L1  OpenRouter call with native `models=[primary, *fallbacks]` routing, retried with backoff
-L2  app-side chain: each fallback model called individually (covers routing/provider errors)
-L3  caller-supplied deterministic fallback (extractive answer)  -> mode "extractive"
+L1  first model of the chain, retried with backoff: the OpenAI gateway (gpt-4o-mini) when LLM_GATEWAY_API_KEY is set,
+    otherwise OpenRouter with native `models=[primary, *fallbacks]` routing
+L2  app-side chain: each remaining model called individually (the OpenRouter models, when OPENROUTER_API_KEY is set)
+L3  caller-supplied deterministic fallback (ML answer selector)  -> mode "extractive"
 A circuit breaker skips L1/L2 for a cooldown after repeated failures, so a dead provider
 does not add 20s timeouts to every request.
 """
@@ -89,9 +90,18 @@ class OpenRouterClient:
         self.cache = _LRU()
         self.breaker = CircuitBreaker(s.llm_circuit_failures, s.llm_circuit_cooldown_s)
         self._client = None
+        self._gateway = None
         self._transport = transport
         if transport is None and s.llm_enabled:
             use_system_certificates()
+        if transport is None and s.llm_enabled and s.gateway_configured:
+            import httpx
+
+            self._gateway = httpx.Client(
+                base_url=s.llm_gateway_url.rstrip("/"), timeout=s.llm_gateway_timeout_s,
+                headers={"Authorization": f"Bearer {s.llm_gateway_api_key.get_secret_value().strip()}",
+                         "Content-Type": "application/json"})
+        if transport is None and s.llm_enabled and s.openrouter_configured:
             from openai import OpenAI
 
             self._client = OpenAI(
@@ -105,19 +115,25 @@ class OpenRouterClient:
 
     @property
     def enabled(self) -> bool:
-        return self._transport is not None or self._client is not None
+        return self._transport is not None or self._client is not None or self._gateway is not None
+
+    @property
+    def chain(self) -> list[str]:
+        return self.s.llm_chain
 
     def status(self) -> dict:
+        chain = self.chain
         return {"enabled": self.enabled, "mode": "llm" if self.enabled else "offline",
-                "primary_model": self.s.llm_primary_model, "fallback_models": self.s.fallback_models,
-                "circuit_open": self.breaker.is_open}
+                "primary_model": chain[0], "fallback_models": chain[1:], "circuit_open": self.breaker.is_open,
+                "gateway": {"configured": self.s.gateway_configured, "url": self.s.llm_gateway_url, "model": self.s.llm_gateway_model},
+                "openrouter_configured": self.s.openrouter_configured}
 
     # ------------------------------------------------------------------ health check
     def probe(self, model: str, timeout_s: float = 40.0) -> dict:
         """Call ONE model directly (no cache, no routing, no fallback) with a tiny JSON task; report the outcome.
         Used by the admin "Test LLM chain" button and scripts/check_llm.py to show which models really answer."""
         if not self.enabled:
-            return {"model": model, "ok": False, "error": "LLM disabled (no OPENROUTER_API_KEY or LLM_MODE=offline)"}
+            return {"model": model, "ok": False, "error": "LLM disabled (no LLM_GATEWAY_API_KEY / OPENROUTER_API_KEY or LLM_MODE=offline)"}
         msgs = [{"role": "system", "content": "Reply with JSON only."},
                 {"role": "user", "content": 'Classify this IT incident. Return {"category": "<one word>", "ok": true}. '
                                             "Incident: users cannot log in because the database is refusing connections."}]
@@ -134,17 +150,26 @@ class OpenRouterClient:
         """Probe every model of the fallback chain (and the validator) in parallel."""
         from concurrent.futures import ThreadPoolExecutor
 
-        chain = [self.s.llm_primary_model, *self.s.fallback_models]
+        chain = self.chain
         roles = {m: ("primary" if i == 0 else f"fallback {i}") for i, m in enumerate(chain)}
-        roles.setdefault(self.s.llm_validator_model, "validator (LLM judge)")
+        if self.s.openrouter_configured or not self.s.gateway_configured:
+            # with a gateway key the judge asks the gateway first; the OpenRouter validator is only its backup
+            roles.setdefault(self.s.llm_validator_model, "judge backup" if self.s.gateway_configured else "validator (LLM judge)")
         with ThreadPoolExecutor(max_workers=len(roles)) as ex:
             results = list(ex.map(self.probe, roles))
         for r in results:
             r["role"] = roles[r["model"]]
-        working = [r["model"] for r in results if r["ok"] and r["role"] != "validator (LLM judge)"]
+        working = [r["model"] for r in results if r["ok"] and r["role"] not in ("validator (LLM judge)", "judge backup")]
         errors = " ".join(r.get("error", "") for r in results)
+        gateway_error = next((r.get("error", "") for r in results if r["model"] == self.s.gateway_model_id and not r["ok"]), "")
         hint = None
-        if not working and "free-models-per-day" in errors:
+        if gateway_error and any(c in gateway_error for c in ("401", "403")):
+            hint = ("The OpenAI gateway rejected the learner key - check LLM_GATEWAY_API_KEY in .env (validate it on the gateway page)."
+                    + (" OpenRouter models answer meanwhile." if working else " Answers use the ML fallback meanwhile."))
+        elif gateway_error and "429" in gateway_error:
+            hint = "The OpenAI gateway is rate-limiting this learner key (429). " + (
+                "OpenRouter models answer meanwhile." if working else "Answers use the ML fallback meanwhile.")
+        elif not working and "free-models-per-day" in errors:
             hint = ("The OpenRouter key has used today's free-model quota (about 50 requests/day without credits, 1,000/day after "
                     "a one-time $10 top-up). It resets at 00:00 UTC. Until then answers come from the ML fallback.")
         elif not working and ("401" in errors or "No auth" in errors or "User not found" in errors):
@@ -169,6 +194,11 @@ class OpenRouterClient:
     def _send(self, models: list[str], messages: list[dict], json_mode: bool, max_tokens: int, deadline: float | None = None) -> dict:
         if self._transport is not None:
             return self._transport(models, messages, json_mode=json_mode, max_tokens=max_tokens)
+        if models[0].startswith("gateway:"):
+            return self._send_gateway(messages, json_mode, max_tokens, deadline)
+        if self._client is None:
+            raise RuntimeError("OpenRouter not configured (no OPENROUTER_API_KEY)")
+        models = [m for m in models if not m.startswith("gateway:")]
         # OpenRouter-native routing: try these models in order inside one request (max 3 per request).
         # `reasoning.exclude` keeps hidden chain-of-thought out of the reply (reasoning models otherwise
         # spend the token budget thinking and return truncated JSON).
@@ -196,6 +226,27 @@ class OpenRouterClient:
         return {"text": r.choices[0].message.content, "model": r.model or models[0],
                 "prompt_tokens": getattr(u, "prompt_tokens", 0) or 0,
                 "completion_tokens": getattr(u, "completion_tokens", 0) or 0}
+
+    def _send_gateway(self, messages: list[dict], json_mode: bool, max_tokens: int, deadline: float | None = None) -> dict:
+        """The course's OpenAI gateway: POST /v1/chat/completions with the learner key. The gateway chooses the model
+        (gpt-4o-mini), takes response_format "json"|"text" and caps max_tokens at 500."""
+        if self._gateway is None:
+            raise RuntimeError("OpenAI gateway not configured (no LLM_GATEWAY_API_KEY)")
+        timeout = self.s.llm_gateway_timeout_s if deadline is None else \
+            max(5.0, min(self.s.llm_gateway_timeout_s, deadline - time.perf_counter()))
+        body = {"messages": [{"role": m["role"], "content": str(m["content"])} for m in messages],
+                "temperature": self.s.llm_temperature, "max_tokens": max(1, min(max_tokens, self.s.llm_gateway_max_tokens)),
+                "response_format": "json" if json_mode else "text"}
+        r = self._gateway.post("/v1/chat/completions", json=body, timeout=timeout)
+        if r.status_code >= 400:
+            detail = r.text[:200].replace(self.s.llm_gateway_api_key.get_secret_value(), "***")
+            raise RuntimeError(f"Error code: {r.status_code} - {detail}")
+        data = r.json()
+        text, usage, model = _gateway_payload(data)
+        if not (text or "").strip():
+            raise RuntimeError("empty completion")
+        return {"text": text, "model": f"gateway:{model or self.s.llm_gateway_model}",
+                "prompt_tokens": int(usage.get("prompt_tokens") or 0), "completion_tokens": int(usage.get("completion_tokens") or 0)}
 
     def _with_retries(self, models, messages, json_mode, max_tokens, attempts, level, deadline: float) -> dict | None:
         for i in range(self.s.llm_max_retries + 1):
@@ -230,19 +281,21 @@ class OpenRouterClient:
         """Raises LLMUnavailable if every LLM level failed (caller applies L3)."""
         t0 = time.perf_counter()
         messages = egress_filter(messages)  # no secrets / personal data / planted instructions leave the service
-        chain = models or [self.s.llm_primary_model, *self.s.fallback_models]
+        chain = models or self.chain
         max_tokens = max_tokens or self.s.llm_max_tokens
         key = hashlib.sha256(json.dumps([chain, messages, json_mode], sort_keys=True).encode()).hexdigest()
         if (hit := self.cache.get(key)) is not None:
             return LLMResult(hit["text"], hit["model"], 0, "cache", round((time.perf_counter() - t0) * 1000, 1))
         if not self.enabled:
-            raise LLMUnavailable("LLM disabled (no OPENROUTER_API_KEY or LLM_MODE=offline)")
+            raise LLMUnavailable("LLM disabled (no LLM_GATEWAY_API_KEY / OPENROUTER_API_KEY or LLM_MODE=offline)")
         if self.breaker.is_open:
             raise LLMUnavailable("LLM circuit breaker open")
 
         attempts: list[dict] = []
         deadline = t0 + (budget_s or self.s.llm_total_budget_s)
-        out = self._with_retries(chain, messages, json_mode, max_tokens, attempts, level=1, deadline=deadline)
+        # L1: the gateway alone (it serves one model), or OpenRouter with native routing over the chain
+        first = chain[:1] if chain[0].startswith("gateway:") else chain
+        out = self._with_retries(first, messages, json_mode, max_tokens, attempts, level=1, deadline=deadline)
         level = 1
         if out is None:  # L2: app-side chain, one model at a time (skip primary - already failed)
             level = 2
@@ -268,6 +321,23 @@ class OpenRouterClient:
         log_event(log, "llm_call", model=res.model, level=level, ms=res.latency_ms,
                   prompt_tokens=res.prompt_tokens, completion_tokens=res.completion_tokens)
         return res
+
+
+def _gateway_payload(data: Any) -> tuple[str, dict, str | None]:
+    """Text, usage and model from a gateway reply: an OpenAI-style completion, or a flat {content|response|output} body."""
+    if isinstance(data, str):
+        return data, {}, None
+    usage = data.get("usage") or {}
+    if data.get("choices"):
+        msg = data["choices"][0].get("message") or {}
+        return msg.get("content") or data["choices"][0].get("text") or "", usage, data.get("model")
+    for k in ("content", "response", "output", "text", "message", "result"):
+        v = data.get(k)
+        if isinstance(v, dict):
+            v = v.get("content")
+        if isinstance(v, str):
+            return v, usage, data.get("model")
+    return "", usage, data.get("model")
 
 
 def parse_json(text: str) -> dict:

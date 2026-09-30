@@ -11,7 +11,15 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT_DIR / ".env", env_file_encoding="utf-8", extra="ignore")
 
-    # ---- LLM / OpenRouter
+    # ---- LLM gateway (level 1): the course's OpenAI gateway - one learner key, the gateway picks the model (gpt-4o-mini).
+    # Not OpenAI-compatible: no `model` field, response_format is "text"|"json", max_tokens <= 500.
+    llm_gateway_api_key: SecretStr = SecretStr("")
+    llm_gateway_url: str = "https://keygateway1.arshnivlabs.com"
+    llm_gateway_model: str = "gpt-4o-mini"           # shown in answers / logs; the gateway enforces it
+    llm_gateway_max_tokens: int = 500                # gateway limit per request
+    llm_gateway_timeout_s: float = 30.0
+
+    # ---- LLM / OpenRouter (level 2 when a gateway key is set, otherwise level 1)
     openrouter_api_key: SecretStr = SecretStr("")
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     # Free OpenRouter models, chosen by benchmark (grounded JSON answers, see docs/model_selection.md).
@@ -87,8 +95,37 @@ class Settings(BaseSettings):
         return [m.strip() for m in self.llm_fallback_models.split(",") if m.strip()]
 
     @property
+    def gateway_model_id(self) -> str:
+        return f"gateway:{self.llm_gateway_model}"
+
+    @property
+    def gateway_configured(self) -> bool:
+        return bool(self.llm_gateway_api_key.get_secret_value().strip())
+
+    @property
+    def openrouter_configured(self) -> bool:
+        return bool(self.openrouter_api_key.get_secret_value().strip())
+
+    @property
+    def llm_chain(self) -> list[str]:
+        """Chat models in fallback order: the gateway first (if configured), then the OpenRouter chain (if configured).
+        After the chain the ML answer selector answers (level 3)."""
+        chain = [self.gateway_model_id] if self.gateway_configured else []
+        if self.openrouter_configured or not chain:
+            chain += [self.llm_primary_model, *self.fallback_models]
+        return chain
+
+    @property
+    def validator_chain(self) -> list[str]:
+        """Models for the LLM judge: the gateway, then the independent OpenRouter validator + fallbacks."""
+        chain = [self.gateway_model_id] if self.gateway_configured else []
+        if self.openrouter_configured or not chain:
+            chain += [self.llm_validator_model, *self.fallback_models]
+        return chain
+
+    @property
     def llm_enabled(self) -> bool:
-        return self.llm_mode != "offline" and bool(self.openrouter_api_key.get_secret_value().strip())
+        return self.llm_mode != "offline" and (self.gateway_configured or self.openrouter_configured)
 
     @property
     def index_dir(self) -> Path:

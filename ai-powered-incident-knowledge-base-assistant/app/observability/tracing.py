@@ -35,6 +35,9 @@ def configure(s: Settings | None = None) -> dict:
     key = s.langsmith_api_key.get_secret_value().strip()
     on = bool(s.langsmith_tracing and key and AVAILABLE)
     if on:
+        # uploads go over HTTPS: trust the OS certificate store (corporate proxies / antivirus TLS inspection)
+        from app.core.net import use_system_certificates
+        use_system_certificates()
         os.environ.update({"LANGSMITH_TRACING": "true", "LANGSMITH_API_KEY": key, "LANGSMITH_PROJECT": s.langsmith_project,
                            "LANGSMITH_ENDPOINT": s.langsmith_endpoint})
     else:
