@@ -134,7 +134,7 @@ Full, beginner-friendly instructions: **[SETUP.md](SETUP.md)**. Needs Python 3.1
 git clone https://github.com/joel2995/AI-Powered-Incident-Knowledge-Base-Assistant.git
 ```
 ```bash
-cd AI-Powered-Incident-Knowledge-Base-Assistant/ai-powered-incident-knowledge-base-assistant
+cd AI-Powered-Incident-Knowledge-Base-Assistant
 ```
 ```bash
 powershell -ExecutionPolicy Bypass -File scripts\setup.ps1

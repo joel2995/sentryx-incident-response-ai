@@ -155,7 +155,7 @@ callout("<b>Remember:</b> engineers <b>solve and suggest</b>; admins <b>approve 
 # ================================================================ 2. BEFORE YOU START
 P("2. Before you start", "h1")
 P("Step A \u2013 Start the two programs", "h2")
-P("Open <b>two</b> PowerShell windows in the project folder (<font name='Courier'>ai-powered-incident-knowledge-base-assistant</font>).")
+P("Open <b>two</b> PowerShell windows in the project folder (<font name='Courier'>AI-Powered-Incident-Knowledge-Base-Assistant</font>).")
 P("<b>Window 1 \u2013 the brain (backend).</b> Activate the environment, then start it. Wait about 30 seconds until it says "
   "<i>Application startup complete</i>.")
 code(".venv\\Scripts\\Activate.ps1\nuvicorn app.main:app --port 8000")

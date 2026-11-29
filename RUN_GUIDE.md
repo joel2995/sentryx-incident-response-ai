@@ -4,7 +4,7 @@ Everything needed to set up, run and check **ResolveX** (the AI-Powered Incident
 
 > **New here?** First-time installation is covered step by step in [SETUP.md](SETUP.md); this guide focuses on roles, configuration and operations. Complete documentation: [docs/ResolveX_Documentation.pdf](docs/ResolveX_Documentation.pdf).
 
-All commands run from the **project root** (`ai-powered-incident-knowledge-base-assistant/`) unless a step says `cd web`. Commands are shown for **Windows PowerShell**; Linux/macOS/Git Bash equivalents are in the notes.
+All commands run from the **project root** (the repository folder, which contains `app/` and `web/`) unless a step says `cd web`. Commands are shown for **Windows PowerShell**; Linux/macOS/Git Bash equivalents are in the notes.
 
 ---
 
@@ -258,8 +258,8 @@ python -m mcp_server.server
 {
   "mcpServers": {
     "incident-kb": {
-      "command": "D:\\AI-Powered-Incident-Knowledge-Base-Assistant\\ai-powered-incident-knowledge-base-assistant\\.venv\\Scripts\\python.exe",
-      "args": ["D:\\AI-Powered-Incident-Knowledge-Base-Assistant\\ai-powered-incident-knowledge-base-assistant\\mcp_server\\server.py"],
+      "command": "D:\\AI-Powered-Incident-Knowledge-Base-Assistant\\.venv\\Scripts\\python.exe",
+      "args": ["D:\\AI-Powered-Incident-Knowledge-Base-Assistant\\mcp_server\\server.py"],
       "env": { "IKB_API_URL": "http://localhost:8000", "IKB_API_KEY": "<your SERVICE_API_KEY>" }
     }
   }

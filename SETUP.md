@@ -38,7 +38,7 @@ Other guides: [README.md](README.md) (what the project is) · [RUN_GUIDE.md](RUN
 git clone https://github.com/joel2995/AI-Powered-Incident-Knowledge-Base-Assistant.git
 ```
 ```bash
-cd AI-Powered-Incident-Knowledge-Base-Assistant/ai-powered-incident-knowledge-base-assistant
+cd AI-Powered-Incident-Knowledge-Base-Assistant
 ```
 All further commands run from this folder (the **project root**: it contains `app/`, `web/`, `requirements.txt`).
 
